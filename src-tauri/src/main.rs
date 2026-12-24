@@ -1,0 +1,218 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod modules;
+mod state;
+
+use state::{config_dir, load_config, save_config_to_disk, AppConfig, AppState};
+use std::sync::atomic::Ordering;
+use tauri::{
+    menu::{Menu, MenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Manager, State, WindowEvent,
+};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
+use windows::Win32::Security::{GetTokenInformation, TokenElevation, TOKEN_ELEVATION, TOKEN_QUERY};
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcess, OpenProcessToken};
+use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+#[tauri::command]
+fn get_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
+    let cfg = state.config.lock().map_err(|e| e.to_string())?;
+    Ok(cfg.clone())
+}
+
+#[tauri::command]
+fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<(), String> {
+    state
+        .launcher_hook_enabled
+        .store(config.launcher_hook_enabled, Ordering::Relaxed);
+    state
+        .fn_remap_enabled
+        .store(config.fn_remap_enabled, Ordering::Relaxed);
+    save_config_to_disk(&config)?;
+    let mut guard = state.config.lock().map_err(|e| e.to_string())?;
+    *guard = config;
+    Ok(())
+}
+
+#[tauri::command]
+fn check_is_admin() -> bool {
+    is_process_elevated()
+}
+
+#[tauri::command]
+fn open_config_folder() -> Result<(), String> {
+    let dir = config_dir();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let path_str = dir.to_string_lossy().to_string();
+    let op: Vec<u16> = "open\0".encode_utf16().collect();
+    let target: Vec<u16> = format!("{}\0", path_str).encode_utf16().collect();
+    unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(op.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        );
+    }
+    Ok(())
+}
+
+pub fn is_process_elevated() -> bool {
+    unsafe {
+        let mut token = HANDLE::default();
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return false;
+        }
+        let mut elevation = TOKEN_ELEVATION::default();
+        let mut size = std::mem::size_of::<TOKEN_ELEVATION>() as u32;
+        let ok = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some(&mut elevation as *mut _ as *mut _),
+            size,
+            &mut size,
+        )
+        .is_ok();
+        let _ = CloseHandle(token);
+        ok && elevation.TokenIsElevated != 0
+    }
+}
+
+fn acquire_single_instance_mutex() -> Option<HANDLE> {
+    unsafe {
+        let name: Vec<u16> = "Global\\PulcroSuiteSingleInstanceMutex\0"
+            .encode_utf16()
+            .collect();
+        let handle = CreateMutexW(None, true, PCWSTR(name.as_ptr())).ok()?;
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            let _ = CloseHandle(handle);
+            return None;
+        }
+        Some(handle)
+    }
+}
+
+fn main() {
+    let _instance_guard = match acquire_single_instance_mutex() {
+        Some(h) => h,
+        None => return,
+    };
+
+    let initial_config = load_config();
+    let app_state = AppState::new(initial_config);
+    let launcher_flag = app_state.launcher_hook_enabled.clone();
+    let fn_flag = app_state.fn_remap_enabled.clone();
+
+    tauri::Builder::default()
+        .manage(app_state)
+        .setup(move |app| {
+            let app_handle = app.handle().clone();
+            modules::hooks::start_keyboard_hook_thread(
+                app_handle.clone(),
+                launcher_flag,
+                fn_flag,
+            );
+
+            // System Tray ultra-ligero
+            let show_i = MenuItem::with_id(app, "show", "Abrir Pulcro Suite", true, None::<&str>)?;
+            let quit_i = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&show_i, &quit_i])?;
+
+            let _tray = TrayIconBuilder::new()
+                .menu(&menu)
+                .tooltip("Pulcro Suite — Sin telemetría")
+                .on_menu_event(|app, event| match event.id.as_ref() {
+                    "show" => {
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                            if let Some(st) = app.try_state::<AppState>() {
+                                st.polling_active.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                    "quit" => {
+                        app.exit(0);
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, event| {
+                    if let TrayIconEvent::Click {
+                        button: MouseButton::Left,
+                        button_state: MouseButtonState::Up,
+                        ..
+                    } = event
+                    {
+                        let app = tray.app_handle();
+                        if let Some(win) = app.get_webview_window("main") {
+                            let _ = win.show();
+                            let _ = win.set_focus();
+                            if let Some(st) = app.try_state::<AppState>() {
+                                st.polling_active.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                })
+                .build(app)?;
+
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            WindowEvent::CloseRequested { api, .. } => {
+                // Minimizar a la bandeja y pausar polling (0 % CPU)
+                let _ = window.hide();
+                if let Some(st) = window.try_state::<AppState>() {
+                    st.polling_active.store(false, Ordering::Relaxed);
+                }
+                api.prevent_close();
+            }
+            WindowEvent::Focused(focused) => {
+                if let Some(st) = window.try_state::<AppState>() {
+                    st.polling_active.store(*focused, Ordering::Relaxed);
+                }
+            }
+            _ => {}
+        })
+        .invoke_handler(tauri::generate_handler![
+            // Core
+            get_config,
+            save_config,
+            check_is_admin,
+            open_config_folder,
+            // Agente 1: Monitorización
+            modules::telemetry::get_system_info,
+            modules::telemetry::get_live_metrics,
+            modules::telemetry::free_ram,
+            modules::processes::list_processes,
+            modules::processes::kill_process,
+            modules::processes::kill_process_tree,
+            modules::processes::open_process_location,
+            // Agente 2: Limpieza y Apps
+            modules::cleaner::scan_junk,
+            modules::cleaner::clean_junk,
+            modules::apps::list_installed_apps,
+            modules::apps::uninstall_app,
+            modules::apps::scan_leftovers,
+            modules::apps::delete_leftovers,
+            // Agente 3: Privacidad y Arranque
+            modules::privacy::get_privacy_status,
+            modules::privacy::toggle_privacy_item,
+            modules::privacy::apply_recommended_privacy,
+            modules::privacy::create_restore_point,
+            modules::startup::list_startup_items,
+            modules::startup::toggle_startup_item,
+            // Agente 4: Hooks de Sistema
+            modules::hooks::get_hooks_status,
+            modules::hooks::set_launcher_hook,
+            modules::hooks::set_fn_remap,
+            modules::hooks::list_launcher_apps,
+            modules::hooks::launch_shortcut,
+        ])
+        .run(tauri::generate_context!())
+        .expect("Error ejecutando Pulcro Suite");
+}

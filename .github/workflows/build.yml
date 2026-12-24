@@ -1,0 +1,35 @@
+name: Build Pulcro Suite
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Instalar dependencias frontend
+        run: npm install
+
+      - name: Compilar Tauri (.exe e instalador)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v0.1.0
+          releaseName: "Pulcro Suite v0.1.0"
+          releaseBody: "Compilación automática en Windows."
+          releaseDraft: true
+          prerelease: false

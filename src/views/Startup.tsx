@@ -1,0 +1,346 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import {
+  Rocket,
+  RefreshCw,
+  Search,
+  CheckCircle2,
+  AlertTriangle,
+  FolderOpen,
+} from "lucide-react";
+import { StartupItem } from "../types/ipc";
+
+type Feedback = {
+  type: "success" | "error";
+  text: string;
+} | null;
+
+const IMPACT_META: Record<
+  StartupItem["impact"],
+  { label: string; className: string }
+> = {
+  alto: {
+    label: "Alto",
+    className: "bg-red-500/15 text-red-400 border-red-500/25",
+  },
+  medio: {
+    label: "Medio",
+    className: "bg-amber-500/15 text-amber-400 border-amber-500/25",
+  },
+  bajo: {
+    label: "Bajo",
+    className: "bg-emerald-500/15 text-emerald-400 border-emerald-500/25",
+  },
+  desconocido: {
+    label: "Desconocido",
+    className: "bg-zinc-500/15 text-zinc-400 border-zinc-500/25",
+  },
+};
+
+export default function Startup() {
+  const [items, setItems] = useState<StartupItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [query, setQuery] = useState<string>("");
+  const [filterEnabled, setFilterEnabled] = useState<
+    "all" | "enabled" | "disabled"
+  >("all");
+  const [feedback, setFeedback] = useState<Feedback>(null);
+
+  const loadItems = async () => {
+    setLoading(true);
+    try {
+      const data = await invoke<StartupItem[]>("list_startup_items");
+      setItems(data);
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: `No se pudieron leer los elementos de arranque: ${String(err)}`,
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadItems();
+  }, []);
+
+  const handleToggle = async (item: StartupItem) => {
+    const next = !item.enabled;
+    setBusyId(item.id);
+    setFeedback(null);
+    try {
+      const actual = await invoke<boolean>("toggle_startup_item", {
+        id: item.id,
+        enable: next,
+      });
+      setItems((prev) =>
+        prev.map((it) => (it.id === item.id ? { ...it, enabled: actual } : it)),
+      );
+      setFeedback({
+        type: "success",
+        text: actual
+          ? `"${item.name}" habilitado en el inicio.`
+          : `"${item.name}" deshabilitado sin borrar su entrada.`,
+      });
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: `No se pudo modificar "${item.name}": ${String(err)}`,
+      });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((it) => {
+      if (filterEnabled === "enabled" && !it.enabled) return false;
+      if (filterEnabled === "disabled" && it.enabled) return false;
+      if (!q) return true;
+      return (
+        it.name.toLowerCase().includes(q) ||
+        it.publisher.toLowerCase().includes(q) ||
+        it.command.toLowerCase().includes(q) ||
+        it.location.toLowerCase().includes(q)
+      );
+    });
+  }, [items, query, filterEnabled]);
+
+  const enabledCount = items.filter((i) => i.enabled).length;
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      {/* Encabezado */}
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+        <div>
+          <h1
+            className="text-2xl font-semibold tracking-tight flex items-center gap-2.5"
+            style={{ color: "var(--text-primary, #f4f4f5)" }}
+          >
+            <Rocket className="w-6 h-6 text-sky-500" />
+            Programas de Arranque
+          </h1>
+          <p
+            className="text-sm mt-1"
+            style={{ color: "var(--text-secondary, #a1a1aa)" }}
+          >
+            Habilita o deshabilita aplicaciones de inicio mediante{" "}
+            <code className="text-xs opacity-80">StartupApproved</code> sin
+            eliminarlas del sistema.
+          </p>
+        </div>
+
+        <button
+          onClick={loadItems}
+          disabled={loading}
+          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg text-sm font-medium border transition-opacity hover:opacity-90 disabled:opacity-50 cursor-pointer self-start"
+          style={{
+            backgroundColor: "var(--bg-card, rgba(255,255,255,0.04))",
+            borderColor: "var(--border-color, rgba(255,255,255,0.1))",
+            color: "var(--text-primary, #f4f4f5)",
+          }}
+        >
+          <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+          Actualizar
+        </button>
+      </div>
+
+      {/* Filtros y contador */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search
+            className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+            style={{ color: "var(--text-secondary, #a1a1aa)" }}
+          />
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Buscar por nombre, editor o ruta..."
+            className="w-full pl-9 pr-3 py-2 rounded-lg text-sm border outline-none focus:ring-2 focus:ring-sky-500/40"
+            style={{
+              backgroundColor: "var(--bg-card, rgba(255,255,255,0.04))",
+              borderColor: "var(--border-color, rgba(255,255,255,0.1))",
+              color: "var(--text-primary, #f4f4f5)",
+            }}
+          />
+        </div>
+
+        <div className="flex items-center gap-2">
+          {(["all", "enabled", "disabled"] as const).map((mode) => (
+            <button
+              key={mode}
+              onClick={() => setFilterEnabled(mode)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                filterEnabled === mode
+                  ? "bg-sky-500/15 border-sky-500/40 text-sky-400"
+                  : ""
+              }`}
+              style={
+                filterEnabled !== mode
+                  ? {
+                      backgroundColor: "var(--bg-card, rgba(255,255,255,0.03))",
+                      borderColor: "var(--border-color, rgba(255,255,255,0.08))",
+                      color: "var(--text-secondary, #a1a1aa)",
+                    }
+                  : undefined
+              }
+            >
+              {mode === "all"
+                ? `Todos (${items.length})`
+                : mode === "enabled"
+                  ? `Activos (${enabledCount})`
+                  : `Inactivos (${items.length - enabledCount})`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Feedback */}
+      {feedback && (
+        <div
+          className={`rounded-xl px-4 py-3 text-sm flex items-start gap-2.5 border ${
+            feedback.type === "success"
+              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+              : "bg-red-500/10 border-red-500/30 text-red-400"
+          }`}
+        >
+          {feedback.type === "success" ? (
+            <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
+          ) : (
+            <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+          )}
+          <span>{feedback.text}</span>
+        </div>
+      )}
+
+      {/* Tabla */}
+      <div
+        className="rounded-2xl border overflow-hidden"
+        style={{
+          backgroundColor: "var(--bg-card, rgba(255,255,255,0.03))",
+          borderColor: "var(--border-color, rgba(255,255,255,0.08))",
+        }}
+      >
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr
+                className="border-b text-xs uppercase tracking-wider"
+                style={{
+                  borderColor: "var(--border-color, rgba(255,255,255,0.08))",
+                  color: "var(--text-secondary, #a1a1aa)",
+                }}
+              >
+                <th className="py-3 px-4 font-semibold">Nombre</th>
+                <th className="py-3 px-4 font-semibold">Ruta / Comando</th>
+                <th className="py-3 px-4 font-semibold">Editor</th>
+                <th className="py-3 px-4 font-semibold">Impacto</th>
+                <th className="py-3 px-4 font-semibold text-right">Estado</th>
+              </tr>
+            </thead>
+            <tbody
+              className="divide-y text-sm"
+              style={{
+                borderColor: "var(--border-color, rgba(255,255,255,0.06))",
+              }}
+            >
+              {loading ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="py-10 text-center text-sm"
+                    style={{ color: "var(--text-secondary, #a1a1aa)" }}
+                  >
+                    Cargando elementos de arranque...
+                  </td>
+                </tr>
+              ) : filtered.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={5}
+                    className="py-10 text-center text-sm"
+                    style={{ color: "var(--text-secondary, #a1a1aa)" }}
+                  >
+                    No se encontraron elementos de arranque con el filtro actual.
+                  </td>
+                </tr>
+              ) : (
+                filtered.map((item) => {
+                  const meta = IMPACT_META[item.impact] ?? IMPACT_META.desconocido;
+                  const isBusy = busyId === item.id;
+                  return (
+                    <tr
+                      key={item.id}
+                      className="transition-colors hover:bg-white/[0.02]"
+                    >
+                      <td className="py-3.5 px-4 align-top">
+                        <div
+                          className="font-medium"
+                          style={{ color: "var(--text-primary, #f4f4f5)" }}
+                        >
+                          {item.name}
+                        </div>
+                        <div
+                          className="inline-flex items-center gap-1 text-[11px] mt-0.5"
+                          style={{ color: "var(--text-secondary, #a1a1aa)" }}
+                        >
+                          <FolderOpen className="w-3 h-3" />
+                          {item.location}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 align-top max-w-xs">
+                        <code
+                          className="text-xs break-all line-clamp-2"
+                          title={item.command}
+                          style={{ color: "var(--text-secondary, #a1a1aa)" }}
+                        >
+                          {item.command}
+                        </code>
+                      </td>
+                      <td
+                        className="py-3.5 px-4 align-top text-xs whitespace-nowrap"
+                        style={{ color: "var(--text-primary, #e4e4e7)" }}
+                      >
+                        {item.publisher}
+                      </td>
+                      <td className="py-3.5 px-4 align-top whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${meta.className}`}
+                        >
+                          {meta.label}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={item.enabled}
+                          aria-label={`Alternar ${item.name}`}
+                          disabled={isBusy}
+                          onClick={() => handleToggle(item)}
+                          className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 cursor-pointer disabled:opacity-50 ${
+                            item.enabled ? "bg-sky-500" : "bg-zinc-600/60"
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                              item.enabled ? "translate-x-5" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

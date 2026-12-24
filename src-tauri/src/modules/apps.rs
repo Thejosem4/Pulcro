@@ -1,0 +1,563 @@
+use rayon::prelude::*;
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::env;
+use std::fs;
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use walkdir::WalkDir;
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+use winreg::RegKey;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstalledApp {
+    pub id: String,
+    pub name: String,
+    pub publisher: String,
+    pub version: String,
+    pub app_type: String, // "win32" | "uwp"
+    pub install_location: String,
+    pub uninstall_string: String,
+    pub size_kb: u64,
+    pub is_bloatware_suggested: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LeftoverItem {
+    pub path: String,
+    pub app_hint: String,
+    pub size_bytes: u64,
+}
+
+const BLOATWARE_PATTERNS: &[&str] = &[
+    "microsoft.549981c3f5f10", // Cortana
+    "microsoft.bingnews",
+    "microsoft.bingweather",
+    "microsoft.bingfinance",
+    "microsoft.bingsports",
+    "microsoft.gethelp",
+    "microsoft.getstarted",
+    "microsoft.microsoft3dviewer",
+    "microsoft.microsoftofficehub",
+    "microsoft.microsoftsolitairecollection",
+    "microsoft.mixedreality.portal",
+    "microsoft.people",
+    "microsoft.powerautomatedesktop",
+    "microsoft.skypeapp",
+    "microsoft.todos",
+    "microsoft.windowsfeedbackhub",
+    "microsoft.windowsmaps",
+    "microsoft.xboxapp",
+    "microsoft.xboxgameoverlay",
+    "microsoft.xboxgamingoverlay",
+    "microsoft.xboxspeechtotextoverlay",
+    "microsoft.xbox.tcui",
+    "microsoft.yourphone",
+    "microsoft.zunemusic",
+    "microsoft.zunevideo",
+    "clipchamp.clipchamp",
+    "king.com.",
+    "candycrush",
+    "tiktok",
+    "disney",
+    "facebook",
+    "instagram",
+    "spotifyab.spotifymusic",
+    "primevideo",
+    "netflix",
+    "dolby",
+    "quickassist",
+];
+
+fn is_bloatware(package_name: &str, display_name: &str) -> bool {
+    let p_low = package_name.to_lowercase();
+    let d_low = display_name.to_lowercase();
+    BLOATWARE_PATTERNS
+        .iter()
+        .any(|pat| p_low.contains(pat) || d_low.contains(pat))
+}
+
+fn read_reg_string(key: &RegKey, name: &str) -> String {
+    key.get_value::<String, _>(name)
+        .unwrap_or_default()
+        .trim()
+        .to_string()
+}
+
+fn read_reg_u32(key: &RegKey, name: &str) -> u32 {
+    key.get_value::<u32, _>(name).unwrap_or(0)
+}
+
+fn collect_win32_from_hive(hive: winreg::HKEY, subkey_path: &str, out: &mut Vec<InstalledApp>) {
+    let root = RegKey::predef(hive);
+    let Ok(uninstall) = root.open_subkey_with_flags(subkey_path, KEY_READ) else {
+        return;
+    };
+
+    for sub_name in uninstall.enum_keys().flatten() {
+        let Ok(app_key) = uninstall.open_subkey_with_flags(&sub_name, KEY_READ) else {
+            continue;
+        };
+
+        let sys_comp = read_reg_u32(&app_key, "SystemComponent");
+        if sys_comp == 1 {
+            continue;
+        }
+
+        let name = read_reg_string(&app_key, "DisplayName");
+        if name.is_empty() {
+            continue;
+        }
+
+        let release_type = read_reg_string(&app_key, "ReleaseType");
+        if release_type.eq_ignore_ascii_case("Security Update")
+            || release_type.eq_ignore_ascii_case("Update")
+            || release_type.eq_ignore_ascii_case("Hotfix")
+        {
+            continue;
+        }
+
+        let uninstall_string = {
+            let s = read_reg_string(&app_key, "UninstallString");
+            if s.is_empty() {
+                read_reg_string(&app_key, "QuietUninstallString")
+            } else {
+                s
+            }
+        };
+
+        if uninstall_string.is_empty() {
+            continue;
+        }
+
+        let publisher = read_reg_string(&app_key, "Publisher");
+        let version = read_reg_string(&app_key, "DisplayVersion");
+        let install_location = read_reg_string(&app_key, "InstallLocation");
+        let size_kb = read_reg_u32(&app_key, "EstimatedSize") as u64;
+
+        out.push(InstalledApp {
+            id: format!("win32:{}", sub_name),
+            name,
+            publisher,
+            version,
+            app_type: "win32".to_string(),
+            install_location,
+            uninstall_string,
+            size_kb,
+            is_bloatware_suggested: false,
+        });
+    }
+}
+
+#[derive(Deserialize)]
+struct AppxRaw {
+    #[serde(rename = "Name")]
+    name: Option<String>,
+    #[serde(rename = "PackageFullName")]
+    package_full_name: Option<String>,
+    #[serde(rename = "Publisher")]
+    publisher: Option<String>,
+    #[serde(rename = "Version")]
+    version: Option<String>,
+    #[serde(rename = "InstallLocation")]
+    install_location: Option<String>,
+}
+
+fn clean_publisher(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Some(rest) = trimmed.strip_prefix("CN=") {
+        return rest
+            .split(',')
+            .next()
+            .unwrap_or(rest)
+            .trim()
+            .trim_matches('"')
+            .to_string();
+    }
+    trimmed.to_string()
+}
+
+fn collect_uwp_apps() -> Vec<InstalledApp> {
+    let script = "Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' } | Select-Object Name, PackageFullName, Publisher, Version, InstallLocation | ConvertTo-Json -Compress";
+    let output = Command::new("powershell")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-WindowStyle",
+            "Hidden",
+            "-Command",
+            script,
+        ])
+        .creation_flags(CREATE_NO_WINDOW)
+        .output();
+
+    let Ok(out) = output else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        return Vec::new();
+    }
+
+    let raw_list: Vec<AppxRaw> = if text.starts_with('[') {
+        serde_json::from_str(&text).unwrap_or_default()
+    } else if text.starts_with('{') {
+        serde_json::from_str::<AppxRaw>(&text)
+            .map(|item| vec![item])
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+
+    raw_list
+        .into_iter()
+        .filter_map(|item| {
+            let pkg_name = item.name?.trim().to_string();
+            let full_name = item.package_full_name?.trim().to_string();
+            if pkg_name.is_empty() || full_name.is_empty() {
+                return None;
+            }
+            let display_name = pkg_name
+                .split('.')
+                .last()
+                .unwrap_or(&pkg_name)
+                .to_string();
+            let nice_name = if display_name.len() >= 3 {
+                format!("{} ({})", display_name, pkg_name)
+            } else {
+                pkg_name.clone()
+            };
+            let publisher = clean_publisher(item.publisher.as_deref().unwrap_or(""));
+            let version = item.version.unwrap_or_default();
+            let install_location = item.install_location.unwrap_or_default();
+            let bloat = is_bloatware(&pkg_name, &nice_name);
+
+            Some(InstalledApp {
+                id: full_name.clone(),
+                name: nice_name,
+                publisher,
+                version,
+                app_type: "uwp".to_string(),
+                install_location,
+                uninstall_string: full_name,
+                size_kb: 0,
+                is_bloatware_suggested: bloat,
+            })
+        })
+        .collect()
+}
+
+#[tauri::command]
+pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
+    let mut apps = Vec::new();
+
+    collect_win32_from_hive(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        &mut apps,
+    );
+    collect_win32_from_hive(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        &mut apps,
+    );
+    collect_win32_from_hive(
+        HKEY_CURRENT_USER,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        &mut apps,
+    );
+
+    // Deduplicar entradas Win32 por nombre + versión
+    let mut seen = HashSet::new();
+    apps.retain(|a| {
+        let key = format!("{}|{}", a.name.to_lowercase(), a.version.to_lowercase());
+        seen.insert(key)
+    });
+
+    // Añadir apps UWP
+    apps.extend(collect_uwp_apps());
+
+    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    Ok(apps)
+}
+
+#[tauri::command]
+pub fn uninstall_app(
+    app_type: String,
+    id: String,
+    uninstall_string: String,
+) -> Result<(), String> {
+    if app_type.eq_ignore_ascii_case("uwp") {
+        let pkg = if !id.trim().is_empty() {
+            id.trim()
+        } else {
+            uninstall_string.trim()
+        };
+        if pkg.is_empty() {
+            return Err("Identificador de paquete UWP vacío.".to_string());
+        }
+        let escaped = pkg.replace('\'', "''");
+        let cmd = format!("Remove-AppxPackage -Package '{}'", escaped);
+        let output = Command::new("powershell")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-Command",
+                &cmd,
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .map_err(|e| format!("Error ejecutando PowerShell: {}", e))?;
+
+        if output.status.success() {
+            Ok(())
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+            Err(if stderr.is_empty() {
+                "No se pudo desinstalar la aplicación UWP.".to_string()
+            } else {
+                stderr
+            })
+        }
+    } else {
+        let cmd_str = uninstall_string.trim();
+        if cmd_str.is_empty() {
+            return Err("Cadena de desinstalación vacía.".to_string());
+        }
+        Command::new("cmd")
+            .args(["/C", cmd_str])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("No se pudo lanzar el desinstalador: {}", e))?;
+        Ok(())
+    }
+}
+
+fn normalize_app_tokens(names: &[String]) -> Vec<(String, String)> {
+    let stop_words = [
+        "microsoft",
+        "windows",
+        "corporation",
+        "inc",
+        "llc",
+        "ltd",
+        "the",
+        "for",
+        "and",
+        "x64",
+        "x86",
+        "64-bit",
+        "32-bit",
+        "setup",
+        "installer",
+        "update",
+        "updater",
+        "runtime",
+        "redistributable",
+        "desktop",
+        "client",
+        "server",
+        "software",
+        "app",
+        "apps",
+        "pro",
+        "free",
+        "edition",
+    ];
+
+    let mut tokens = Vec::new();
+    let mut seen = HashSet::new();
+
+    for raw in names {
+        let lower = raw.to_lowercase();
+        let cleaned: String = lower
+            .chars()
+            .map(|c| {
+                if c.is_alphanumeric() || c == ' ' {
+                    c
+                } else {
+                    ' '
+                }
+            })
+            .collect();
+
+        let words: Vec<&str> = cleaned
+            .split_whitespace()
+            .filter(|w| w.len() >= 4)
+            .filter(|w| !stop_words.contains(w))
+            .filter(|w| !w.chars().all(|c| c.is_ascii_digit()))
+            .collect();
+
+        if let Some(first) = words.first() {
+            let tok = (*first).to_string();
+            if seen.insert(tok.clone()) {
+                tokens.push((tok, raw.clone()));
+            }
+        }
+        if words.len() >= 2 {
+            let joined = words[..2].join(" ");
+            if joined.len() >= 6 && seen.insert(joined.clone()) {
+                tokens.push((joined, raw.clone()));
+            }
+        }
+    }
+
+    tokens
+}
+
+fn allowed_leftover_roots() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    for var in ["APPDATA", "LOCALAPPDATA", "PROGRAMDATA"] {
+        if let Some(p) = env::var_os(var).map(PathBuf::from) {
+            if p.is_dir() {
+                roots.push(p);
+            }
+        }
+    }
+    roots
+}
+
+fn is_protected_dir(name_lower: &str) -> bool {
+    matches!(
+        name_lower,
+        "microsoft"
+            | "windows"
+            | "packages"
+            | "temp"
+            | "programs"
+            | "pulcro"
+            | "package cache"
+            | "application data"
+            | "local settings"
+            | "history"
+            | "temporary internet files"
+            | "connecteddevicesplatform"
+            | "comms"
+            | "virtualstore"
+            | "d3dscache"
+            | "iconcache.db"
+            | "usecache"
+            | "usoshared"
+    )
+}
+
+fn folder_size(dir: &Path) -> u64 {
+    WalkDir::new(dir)
+        .follow_links(false)
+        .into_iter()
+        .filter_map(|e| e.ok())
+        .filter(|e| e.file_type().is_file())
+        .map(|e| e.metadata().map(|m| m.len()).unwrap_or(0))
+        .sum()
+}
+
+#[tauri::command]
+pub fn scan_leftovers(app_names: Vec<String>) -> Result<Vec<LeftoverItem>, String> {
+    if app_names.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let tokens = normalize_app_tokens(&app_names);
+    if tokens.is_empty() {
+        return Ok(Vec::new());
+    }
+
+    let roots = allowed_leftover_roots();
+    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
+    let mut seen_paths = HashSet::new();
+
+    for root in roots {
+        let Ok(entries) = fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let dir_name = entry.file_name().to_string_lossy().to_string();
+            let dir_lower = dir_name.to_lowercase();
+            if is_protected_dir(&dir_lower) {
+                continue;
+            }
+            for (tok, hint) in &tokens {
+                if dir_lower.contains(tok) {
+                    let key = path.to_string_lossy().to_lowercase();
+                    if seen_paths.insert(key) {
+                        candidates.push((path, hint.clone()));
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut items: Vec<LeftoverItem> = candidates
+        .into_par_iter()
+        .map(|(path, app_hint)| {
+            let size_bytes = folder_size(&path);
+            LeftoverItem {
+                path: path.to_string_lossy().to_string(),
+                app_hint,
+                size_bytes,
+            }
+        })
+        .collect();
+
+    items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+    Ok(items)
+}
+
+#[tauri::command]
+pub fn delete_leftovers(paths: Vec<String>) -> Result<u64, String> {
+    let allowed_roots: Vec<PathBuf> = allowed_leftover_roots()
+        .into_iter()
+        .filter_map(|p| fs::canonicalize(p).ok())
+        .collect();
+
+    let mut freed_bytes = 0u64;
+
+    for raw in paths {
+        let p = PathBuf::from(&raw);
+        let Ok(canon) = fs::canonicalize(&p) else {
+            continue;
+        };
+
+        // Seguridad: solo permitir eliminar subcarpetas dentro de AppData/LocalAppData/ProgramData
+        let is_safe = allowed_roots
+            .iter()
+            .any(|root| canon.starts_with(root) && canon != *root);
+        if !is_safe {
+            continue;
+        }
+
+        if let Some(name) = canon.file_name().map(|n| n.to_string_lossy().to_lowercase()) {
+            if is_protected_dir(&name) {
+                continue;
+            }
+        }
+
+        if canon.is_dir() {
+            let size = folder_size(&canon);
+            if fs::remove_dir_all(&canon).is_ok() {
+                freed_bytes = freed_bytes.saturating_add(size);
+            }
+        } else if canon.is_file() {
+            let size = fs::metadata(&canon).map(|m| m.len()).unwrap_or(0);
+            if fs::remove_file(&canon).is_ok() {
+                freed_bytes = freed_bytes.saturating_add(size);
+            }
+        }
+    }
+
+    Ok(freed_bytes)
+}
