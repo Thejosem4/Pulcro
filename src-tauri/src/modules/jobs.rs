@@ -118,7 +118,7 @@ impl JobsManager {
         let queued_count = jobs.iter().filter(|j| j.status == "queued").count();
         let completed_count = jobs.iter().filter(|j| j.status == "completed").count();
         JobsSnapshot {
-            jobs: jobs.clone(),
+            jobs: jobs.to_vec(),
             active_count,
             queued_count,
             completed_count,

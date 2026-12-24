@@ -675,22 +675,24 @@ fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
                     }
 
                     if !icon_src.is_empty() && Path::new(&icon_src).exists() {
-                        let src_w: Vec<u16> = format!("{}\0", icon_src).encode_utf16().collect();
-                        let mut hicon = HICON::default();
-                        let mut icon_id: u32 = 0;
+                        let src_w: Vec<u16> = icon_src.encode_utf16().collect();
+                        let mut sz_file = [0u16; 260];
+                        let copy_len = src_w.len().min(259);
+                        sz_file[..copy_len].copy_from_slice(&src_w[..copy_len]);
+                        let mut hicons = [HICON::default(); 1];
+                        let mut icon_ids = [0u32; 1];
                         let count = PrivateExtractIconsW(
-                            PCWSTR(src_w.as_ptr()),
+                            &sz_file,
                             icon_idx,
                             64,
                             64,
-                            Some(&mut hicon),
-                            Some(&mut icon_id),
-                            1,
+                            Some(&mut hicons),
+                            Some(&mut icon_ids),
                             0,
                         );
-                        if count > 0 && !hicon.is_invalid() {
-                            let png = hicon_to_png_data_url(hicon);
-                            let _ = DestroyIcon(hicon);
+                        if count > 0 && !hicons[0].is_invalid() {
+                            let png = hicon_to_png_data_url(hicons[0]);
+                            let _ = DestroyIcon(hicons[0]);
                             if png.is_some() {
                                 return png;
                             }
