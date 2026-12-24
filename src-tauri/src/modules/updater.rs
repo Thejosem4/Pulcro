@@ -1,5 +1,6 @@
 use crate::modules::jobs::JobTask;
 use crate::state::AppState;
+use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
@@ -68,7 +69,10 @@ fn run_hidden_capture(program: &str, args: &[&str]) -> Result<(i32, String, Stri
 }
 
 fn parse_winget_table(stdout: &str) -> Vec<WingetUpdateItem> {
-    let lines: Vec<&str> = stdout.lines().collect();
+    let lines: Vec<&str> = stdout
+        .lines()
+        .map(|l| l.rsplit('\r').next().unwrap_or(l))
+        .collect();
     let Some(sep_idx) = lines.iter().position(|l| {
         let trimmed = l.trim();
         trimmed.len() >= 10 && trimmed.chars().all(|c| c == '-')
@@ -80,19 +84,21 @@ fn parse_winget_table(stdout: &str) -> Vec<WingetUpdateItem> {
         return Vec::new();
     }
 
-    let header = lines[sep_idx - 1];
-    // Detectar posiciones de columnas por espacios dobles en la cabecera (independiente del idioma)
+    let header_chars: Vec<char> = lines[sep_idx - 1].chars().collect();
+    // Detectar posiciones de columnas en caracteres (evita desfase con tildes como "Versión")
     let mut col_starts: Vec<usize> = Vec::new();
-    let bytes = header.as_bytes();
     let mut i = 0usize;
-    while i < bytes.len() {
-        while i < bytes.len() && bytes[i] == b' ' {
+    while i < header_chars.len() {
+        while i < header_chars.len() && header_chars[i] == ' ' {
             i += 1;
         }
-        if i < bytes.len() {
+        if i < header_chars.len() {
             col_starts.push(i);
-            while i < bytes.len() {
-                if bytes[i] == b' ' && i + 1 < bytes.len() && bytes[i + 1] == b' ' {
+            while i < header_chars.len() {
+                if header_chars[i] == ' '
+                    && i + 1 < header_chars.len()
+                    && header_chars[i + 1] == ' '
+                {
                     break;
                 }
                 i += 1;
@@ -107,7 +113,6 @@ fn parse_winget_table(stdout: &str) -> Vec<WingetUpdateItem> {
             continue;
         }
         let lower = line.to_lowercase();
-        // Ignorar líneas de resumen final ("2 actualizaciones disponibles.", "The following packages...", etc.)
         if lower.contains("actualizacion")
             || lower.contains("upgrades available")
             || lower.contains("package(s)")
@@ -116,33 +121,23 @@ fn parse_winget_table(stdout: &str) -> Vec<WingetUpdateItem> {
             continue;
         }
 
-        // Extraer campos usando las columnas si coinciden, o por separación de 2+ espacios
+        let line_chars: Vec<char> = line.chars().collect();
         let parts: Vec<String> = if col_starts.len() >= 4 {
             let mut cols = Vec::with_capacity(col_starts.len());
             for idx in 0..col_starts.len() {
                 let start = col_starts[idx];
-                if start >= line.len() {
+                if start >= line_chars.len() {
                     cols.push(String::new());
                     continue;
                 }
                 let end = if idx + 1 < col_starts.len() {
-                    col_starts[idx + 1].min(line.len())
+                    col_starts[idx + 1].min(line_chars.len())
                 } else {
-                    line.len()
+                    line_chars.len()
                 };
-                // Ajustar límites a fronteras UTF-8 válidas
-                let s = line
-                    .char_indices()
-                    .find(|&(pos, _)| pos >= start)
-                    .map(|(pos, _)| pos)
-                    .unwrap_or(line.len());
-                let e = line
-                    .char_indices()
-                    .find(|&(pos, _)| pos >= end)
-                    .map(|(pos, _)| pos)
-                    .unwrap_or(line.len());
-                if s <= e {
-                    cols.push(line[s..e].trim().to_string());
+                if start <= end {
+                    let s: String = line_chars[start..end].iter().collect();
+                    cols.push(s.trim().to_string());
                 } else {
                     cols.push(String::new());
                 }
@@ -253,29 +248,31 @@ pub async fn detect_dev_managers() -> Result<Vec<DevManagerStatus>, String> {
             ("choco", "Chocolatey", "choco.exe", &["--version"][..]),
         ];
 
-        let mut list = Vec::with_capacity(defs.len());
-        for (id, label, bin, ver_args) in defs {
-            let installed = command_exists(bin) || command_exists(id);
-            let version = if installed {
-                run_hidden_capture(bin, ver_args)
-                    .ok()
-                    .and_then(|(c, out, _)| {
-                        if c == 0 {
-                            out.lines().next().map(|l| l.trim().to_string())
-                        } else {
-                            None
-                        }
-                    })
-            } else {
-                None
-            };
-            list.push(DevManagerStatus {
-                id: id.into(),
-                label: label.into(),
-                installed,
-                version,
-            });
-        }
+        let list: Vec<DevManagerStatus> = defs
+            .into_par_iter()
+            .map(|(id, label, bin, ver_args)| {
+                let installed = command_exists(bin) || command_exists(id);
+                let version = if installed {
+                    run_hidden_capture(bin, ver_args)
+                        .ok()
+                        .and_then(|(c, out, _)| {
+                            if c == 0 {
+                                out.lines().next().map(|l| l.trim().to_string())
+                            } else {
+                                None
+                            }
+                        })
+                } else {
+                    None
+                };
+                DevManagerStatus {
+                    id: id.into(),
+                    label: label.into(),
+                    installed,
+                    version,
+                }
+            })
+            .collect();
         Ok(list)
     })
     .await

@@ -19,18 +19,24 @@ import {
 import { useJobs } from "../context/JobsContext";
 
 export default function AppUpdatesTab() {
-  const { snapshot, cancelJob } = useJobs();
+  const {
+    snapshot,
+    cancelJob,
+    wingetResult,
+    setWingetResult,
+    devManagers,
+    setDevManagers,
+    devUpdates,
+    setDevUpdates,
+  } = useJobs();
   const [includeUnknown, setIncludeUnknown] = useState(false);
   const [includePinned, setIncludePinned] = useState(false);
   const [scanningWinget, setScanningWinget] = useState(false);
-  const [wingetResult, setWingetResult] = useState<WingetScanResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   // Extra opcional: gestores de desarrollo (100 % bajo demanda)
   const [detectingDev, setDetectingDev] = useState(false);
-  const [devManagers, setDevManagers] = useState<DevManagerStatus[] | null>(null);
   const [scanningDevId, setScanningDevId] = useState<string | null>(null);
-  const [devUpdates, setDevUpdates] = useState<Record<string, DevPackageUpdate[]>>({});
 
   // Mapa rápido del último trabajo por target ("wingetId" o "mgr:pkg")
   const latestJobByTarget = useMemo(() => {

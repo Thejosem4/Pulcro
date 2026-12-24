@@ -7,7 +7,14 @@ import React, {
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { JobItem, JobsSnapshot, ViewId } from "../types/ipc";
+import {
+  DevManagerStatus,
+  DevPackageUpdate,
+  JobItem,
+  JobsSnapshot,
+  ViewId,
+  WingetScanResult,
+} from "../types/ipc";
 
 interface JobsContextValue {
   snapshot: JobsSnapshot;
@@ -15,6 +22,12 @@ interface JobsContextValue {
   setDrawerExpanded: React.Dispatch<React.SetStateAction<boolean>>;
   quitModalOpen: boolean;
   setQuitModalOpen: (open: boolean) => void;
+  wingetResult: WingetScanResult | null;
+  setWingetResult: React.Dispatch<React.SetStateAction<WingetScanResult | null>>;
+  devManagers: DevManagerStatus[] | null;
+  setDevManagers: React.Dispatch<React.SetStateAction<DevManagerStatus[] | null>>;
+  devUpdates: Record<string, DevPackageUpdate[]>;
+  setDevUpdates: React.Dispatch<React.SetStateAction<Record<string, DevPackageUpdate[]>>>;
   refreshSnapshot: () => Promise<void>;
   cancelJob: (jobId: string) => Promise<void>;
   cancelAllJobs: () => Promise<void>;
@@ -42,6 +55,9 @@ export function JobsProvider({
   const [snapshot, setSnapshot] = useState<JobsSnapshot>(EMPTY_SNAPSHOT);
   const [drawerExpanded, setDrawerExpanded] = useState(false);
   const [quitModalOpen, setQuitModalOpen] = useState(false);
+  const [wingetResult, setWingetResult] = useState<WingetScanResult | null>(null);
+  const [devManagers, setDevManagers] = useState<DevManagerStatus[] | null>(null);
+  const [devUpdates, setDevUpdates] = useState<Record<string, DevPackageUpdate[]>>({});
 
   const refreshSnapshot = useCallback(async () => {
     try {
@@ -132,6 +148,12 @@ export function JobsProvider({
         setDrawerExpanded,
         quitModalOpen,
         setQuitModalOpen,
+        wingetResult,
+        setWingetResult,
+        devManagers,
+        setDevManagers,
+        devUpdates,
+        setDevUpdates,
         refreshSnapshot,
         cancelJob,
         cancelAllJobs,

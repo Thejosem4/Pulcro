@@ -1,7 +1,7 @@
 use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
@@ -511,23 +511,37 @@ impl JobsManager {
 
         let last_line = Arc::new(Mutex::new(String::new()));
         let last_err = Arc::new(Mutex::new(String::new()));
-        if let Some(stdout) = child.stdout.take() {
+        if let Some(mut stdout) = child.stdout.take() {
             let ll = Arc::clone(&last_line);
             let app_c = app.clone();
             let jid = job_id.to_string();
             thread::spawn(move || {
-                let reader = BufReader::new(stdout);
-                for line in reader.lines().flatten() {
-                    let trimmed = line.trim();
-                    if !trimmed.is_empty() && trimmed.len() <= 140 {
-                        if let Ok(mut g) = ll.lock() {
-                            *g = trimmed.to_string();
+                let mut buf = [0u8; 1024];
+                let mut line_buf = Vec::with_capacity(256);
+                while let Ok(n) = stdout.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    for &b in &buf[..n] {
+                        if b == b'\n' || b == b'\r' {
+                            if !line_buf.is_empty() {
+                                let text = String::from_utf8_lossy(&line_buf).trim().to_string();
+                                line_buf.clear();
+                                // Filtrar spinners de un carácter (-, \, |, /)
+                                if text.len() > 2 && text.len() <= 140 {
+                                    if let Ok(mut g) = ll.lock() {
+                                        *g = text.clone();
+                                    }
+                                    let _ = app_c.emit_to(
+                                        "main",
+                                        "job-progress-line",
+                                        serde_json::json!({ "id": jid, "line": text }),
+                                    );
+                                }
+                            }
+                        } else if line_buf.len() < 512 {
+                            line_buf.push(b);
                         }
-                        let _ = app_c.emit_to(
-                            "main",
-                            "job-progress-line",
-                            serde_json::json!({ "id": jid, "line": trimmed }),
-                        );
                     }
                 }
             });
@@ -626,11 +640,17 @@ impl JobsManager {
                     &cancel_flag,
                     &child_pid,
                 ) {
-                    Ok((0, _)) => {
+                    Ok((code, _)) if code == 0 || code == 3010 => {
+                        let reboot = code == 3010;
                         crate::modules::hooks::invalidate_cache_internal();
                         self.update_job(app, &job_id, |j| {
                             j.status = "completed".into();
-                            j.detail = "Actualizado correctamente".into();
+                            j.requires_reboot = reboot;
+                            j.detail = if reboot {
+                                "Actualizado (requiere reiniciar)".into()
+                            } else {
+                                "Actualizado correctamente".into()
+                            };
                             j.finished_at = Some(now_secs());
                         });
                     }
@@ -685,11 +705,17 @@ impl JobsManager {
                     &cancel_flag,
                     &child_pid,
                 ) {
-                    Ok((0, _)) => {
+                    Ok((code, _)) if code == 0 || code == 3010 => {
+                        let reboot = code == 3010;
                         crate::modules::hooks::invalidate_cache_internal();
                         self.update_job(app, &job_id, |j| {
                             j.status = "completed".into();
-                            j.detail = "Actualizado correctamente".into();
+                            j.requires_reboot = reboot;
+                            j.detail = if reboot {
+                                "Actualizado (requiere reiniciar)".into()
+                            } else {
+                                "Actualizado correctamente".into()
+                            };
                             j.finished_at = Some(now_secs());
                         });
                     }
