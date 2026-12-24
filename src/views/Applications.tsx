@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -684,180 +685,186 @@ export default function Applications() {
       </div>
 
       {/* Modal confirmar desinstalación individual */}
-      {confirmApp && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.55)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: 20,
-          }}
-        >
+      {confirmApp &&
+        createPortal(
           <div
-            className="card animate-fade-in"
             style={{
-              maxWidth: 460,
-              width: "100%",
-              boxShadow: "var(--shadow-lg)",
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 100,
+              padding: 20,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <AlertTriangle size={22} style={{ color: "var(--accent-amber)" }} />
-              <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
-                Confirmar desinstalación
-              </h3>
-            </div>
-            <p
+            <div
+              className="card animate-fade-in"
               style={{
-                fontSize: 13.5,
-                color: "var(--text-secondary)",
-                margin: "12px 0 18px",
+                maxWidth: 460,
+                width: "100%",
+                boxShadow: "var(--shadow-lg)",
               }}
             >
-              ¿Deseas desinstalar <strong>{confirmApp.name}</strong>?
-              {confirmApp.app_type === "win32"
-                ? " Se iniciará su desinstalador oficial."
-                : " Se eliminará el paquete UWP para el usuario actual."}
-            </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setConfirmApp(null)}
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <AlertTriangle size={22} style={{ color: "var(--accent-amber)" }} />
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
+                  Confirmar desinstalación
+                </h3>
+              </div>
+              <p
+                style={{
+                  fontSize: 13.5,
+                  color: "var(--text-secondary)",
+                  margin: "12px 0 18px",
+                }}
               >
-                Cancelar
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={handleConfirmUninstallSingle}
-              >
-                <Trash2 size={15} />
-                Desinstalar
-              </button>
+                ¿Deseas desinstalar <strong>{confirmApp.name}</strong>?
+                {confirmApp.app_type === "win32"
+                  ? " Se iniciará su desinstalador oficial."
+                  : " Se eliminará el paquete UWP para el usuario actual."}
+              </p>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setConfirmApp(null)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={handleConfirmUninstallSingle}
+                >
+                  <Trash2 size={15} />
+                  Desinstalar
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
       {/* Modal confirmar desinstalación por lotes UWP */}
-      {confirmBatchUwp && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.55)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: 20,
-          }}
-        >
+      {confirmBatchUwp &&
+        createPortal(
           <div
-            className="card animate-fade-in"
             style={{
-              maxWidth: 480,
-              width: "100%",
-              boxShadow: "var(--shadow-lg)",
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 100,
+              padding: 20,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <AlertTriangle size={22} style={{ color: "var(--accent-amber)" }} />
-              <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
-                Desinstalar {selectedUwpIds.size} apps UWP
-              </h3>
-            </div>
-            <p
+            <div
+              className="card animate-fade-in"
               style={{
-                fontSize: 13.5,
-                color: "var(--text-secondary)",
-                margin: "12px 0 18px",
+                maxWidth: 480,
+                width: "100%",
+                boxShadow: "var(--shadow-lg)",
               }}
             >
-              Se eliminarán las aplicaciones de Microsoft Store seleccionadas
-              mediante <code>Remove-AppxPackage</code>. Podrás volver a
-              instalarlas desde la Microsoft Store si las necesitas.
-            </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setConfirmBatchUwp(false)}
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <AlertTriangle size={22} style={{ color: "var(--accent-amber)" }} />
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
+                  Desinstalar {selectedUwpIds.size} apps UWP
+                </h3>
+              </div>
+              <p
+                style={{
+                  fontSize: 13.5,
+                  color: "var(--text-secondary)",
+                  margin: "12px 0 18px",
+                }}
               >
-                Cancelar
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={handleConfirmBatchUwp}
-              >
-                <Trash2 size={15} />
-                Desinstalar seleccionadas
-              </button>
+                Se eliminarán las aplicaciones de Microsoft Store seleccionadas
+                mediante <code>Remove-AppxPackage</code>. Podrás volver a
+                instalarlas desde la Microsoft Store si las necesitas.
+              </p>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setConfirmBatchUwp(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={handleConfirmBatchUwp}
+                >
+                  <Trash2 size={15} />
+                  Desinstalar seleccionadas
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
 
       {/* Modal confirmar borrado de restos */}
-      {confirmDeleteLeftovers && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            backgroundColor: "rgba(0, 0, 0, 0.55)",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            zIndex: 100,
-            padding: 20,
-          }}
-        >
+      {confirmDeleteLeftovers &&
+        createPortal(
           <div
-            className="card animate-fade-in"
             style={{
-              maxWidth: 480,
-              width: "100%",
-              boxShadow: "var(--shadow-lg)",
+              position: "fixed",
+              inset: 0,
+              backgroundColor: "rgba(0, 0, 0, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              zIndex: 100,
+              padding: 20,
             }}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-              <AlertTriangle size={22} style={{ color: "var(--accent-red)" }} />
-              <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
-                Eliminar carpetas residuales
-              </h3>
-            </div>
-            <p
+            <div
+              className="card animate-fade-in"
               style={{
-                fontSize: 13.5,
-                color: "var(--text-secondary)",
-                margin: "12px 0 18px",
+                maxWidth: 480,
+                width: "100%",
+                boxShadow: "var(--shadow-lg)",
               }}
             >
-              Se eliminarán permanentemente{" "}
-              <strong>{selectedLeftovers.size}</strong> carpetas (
-              <strong>{formatBytes(selectedLeftoverBytes)}</strong>). Verifica
-              que ninguna pertenezca a otra aplicación que aún uses.
-            </p>
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
-              <button
-                className="btn btn-secondary"
-                onClick={() => setConfirmDeleteLeftovers(false)}
+              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <AlertTriangle size={22} style={{ color: "var(--accent-red)" }} />
+                <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
+                  Eliminar carpetas residuales
+                </h3>
+              </div>
+              <p
+                style={{
+                  fontSize: 13.5,
+                  color: "var(--text-secondary)",
+                  margin: "12px 0 18px",
+                }}
               >
-                Cancelar
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={handleConfirmDeleteLeftovers}
-              >
-                <Trash2 size={15} />
-                Eliminar ahora
-              </button>
+                Se eliminarán permanentemente{" "}
+                <strong>{selectedLeftovers.size}</strong> carpetas (
+                <strong>{formatBytes(selectedLeftoverBytes)}</strong>). Verifica
+                que ninguna pertenezca a otra aplicación que aún uses.
+              </p>
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
+                <button
+                  className="btn btn-secondary"
+                  onClick={() => setConfirmDeleteLeftovers(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  className="btn btn-danger"
+                  onClick={handleConfirmDeleteLeftovers}
+                >
+                  <Trash2 size={15} />
+                  Eliminar ahora
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

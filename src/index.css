@@ -639,7 +639,7 @@
 }
 
 .animate-fade-in {
-  animation: pulcro-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: pulcro-fade-in 200ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .animate-spin-gpu {
