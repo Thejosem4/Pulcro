@@ -4,11 +4,13 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
 use windows::Win32::UI::WindowsAndMessaging::{
-    SendMessageTimeoutW, SystemParametersInfoW, HWND_BROADCAST, SMTO_ABORTIFHUNG,
-    SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER,
+    FindWindowExW, FindWindowW, IsWindowVisible, SendMessageTimeoutW, SendMessageW,
+    SystemParametersInfoW, HWND_BROADCAST, SMTO_ABORTIFHUNG, SPIF_SENDCHANGE,
+    SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, WM_COMMAND,
     WM_SETTINGCHANGE,
 };
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
@@ -120,6 +122,82 @@ fn set_wallpaper_internal(path: &str) -> Result<(), String> {
     Ok(())
 }
 
+unsafe fn get_desktop_listview() -> Option<(HWND, HWND)> {
+    let progman_cls: Vec<u16> = "Progman\0".encode_utf16().collect();
+    let defview_cls: Vec<u16> = "SHELLDLL_DefView\0".encode_utf16().collect();
+    let listview_cls: Vec<u16> = "SysListView32\0".encode_utf16().collect();
+
+    if let Ok(progman) = FindWindowW(PCWSTR(progman_cls.as_ptr()), PCWSTR::null()) {
+        if !progman.is_invalid() {
+            if let Ok(defview) =
+                FindWindowExW(progman, None, PCWSTR(defview_cls.as_ptr()), PCWSTR::null())
+            {
+                if !defview.is_invalid() {
+                    if let Ok(lv) = FindWindowExW(
+                        defview,
+                        None,
+                        PCWSTR(listview_cls.as_ptr()),
+                        PCWSTR::null(),
+                    ) {
+                        if !lv.is_invalid() {
+                            return Some((defview, lv));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    let worker_cls: Vec<u16> = "WorkerW\0".encode_utf16().collect();
+    let mut worker = HWND::default();
+    loop {
+        worker = FindWindowExW(None, worker, PCWSTR(worker_cls.as_ptr()), PCWSTR::null())
+            .unwrap_or_default();
+        if worker.is_invalid() {
+            break;
+        }
+        if let Ok(defview) =
+            FindWindowExW(worker, None, PCWSTR(defview_cls.as_ptr()), PCWSTR::null())
+        {
+            if !defview.is_invalid() {
+                if let Ok(lv) = FindWindowExW(
+                    defview,
+                    None,
+                    PCWSTR(listview_cls.as_ptr()),
+                    PCWSTR::null(),
+                ) {
+                    if !lv.is_invalid() {
+                        return Some((defview, lv));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn sync_desktop_icons_visibility(hide: bool) {
+    unsafe {
+        if let Some((defview, listview)) = get_desktop_listview() {
+            let currently_visible = IsWindowVisible(listview).as_bool();
+            let should_be_visible = !hide;
+            if currently_visible != should_be_visible {
+                // 0x7402 = comando interno de SHELLDLL_DefView para mostrar/ocultar iconos del escritorio
+                let _ = SendMessageW(defview, WM_COMMAND, WPARAM(0x7402), LPARAM(0));
+            }
+        }
+    }
+}
+
+fn refresh_desktop_view() {
+    unsafe {
+        if let Some((defview, _)) = get_desktop_listview() {
+            // 0x7103 = FCIDM_SHVIEW_REFRESH
+            let _ = SendMessageW(defview, WM_COMMAND, WPARAM(0x7103), LPARAM(0));
+        }
+    }
+}
+
 fn notify_shell_changed() {
     unsafe {
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
@@ -209,16 +287,20 @@ pub fn apply_desktop_setting(key: String, value: serde_json::Value) -> Result<De
 
     match key.as_str() {
         "hide_desktop_icons" => {
-            let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+            let hide = value.as_bool().unwrap_or(false);
+            let v = if hide { 1 } else { 0 };
             write_hkcu_u32(ADV_PATH, "HideIcons", v)?;
+            sync_desktop_icons_visibility(hide);
         }
         "hide_recycle_bin" => {
             let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
             write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_RECYCLE_BIN, v)?;
+            refresh_desktop_view();
         }
         "hide_user_files" => {
             let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
             write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, v)?;
+            refresh_desktop_view();
         }
         "apps_dark_mode" => {
             let light = if value.as_bool().unwrap_or(true) { 0 } else { 1 };
@@ -269,6 +351,7 @@ pub fn apply_desktop_preset(preset: String) -> Result<DesktopState, String> {
     match preset.as_str() {
         "minimal" => {
             write_hkcu_u32(ADV_PATH, "HideIcons", 1)?;
+            sync_desktop_icons_visibility(true);
             write_hkcu_u32(ADV_PATH, "TaskbarAl", 1)?;
             write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 1)?;
             write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
@@ -301,8 +384,10 @@ pub fn restore_desktop_backup() -> Result<DesktopState, String> {
     let b: DesktopBackup = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
 
     write_hkcu_u32(ADV_PATH, "HideIcons", b.hide_icons)?;
+    sync_desktop_icons_visibility(b.hide_icons == 1);
     write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_RECYCLE_BIN, b.hide_recycle_bin)?;
     write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, b.hide_user_files)?;
+    refresh_desktop_view();
     write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", b.apps_use_light_theme)?;
     write_hkcu_u32(
         PERSONALIZE_PATH,

@@ -15,9 +15,12 @@ Suite ligera de optimización, monitorización y mantenimiento para **Windows 10
 | Módulo | Descripción |
 | :--- | :--- |
 | **Monitorización** | Panel principal (*Dashboard*), rendimiento en tiempo real (CPU, RAM, red) y listado de procesos con gráficas SVG/Canvas nativas. |
-| **Limpieza y Aplicaciones** | Análisis y limpieza de archivos temporales/caché y gestión de aplicaciones instaladas. |
-| **Privacidad y Arranque** | Ajustes orientados a privacidad y control de programas de inicio del sistema. |
-| **Hooks de Sistema** | Lanzador rápido (*Launcher*) y remapeo/gestión de teclado mediante `WH_KEYBOARD_LL` en un hilo dedicado en Rust. |
+| **Limpieza y Aplicaciones** | Análisis y limpieza segura de temporales/caché, gestión Win32/UWP, escáner de restos y actualizador bajo demanda (**WinGet**, `pip`, `npm`, `scoop`, `choco`). |
+| **Privacidad y Arranque** | 23 protecciones de privacidad (Registro y servicios), punto de restauración y control de programas de inicio. |
+| **Controladores y Respaldo** | Inventario CIM/WMI, exportación/restauración con `pnputil` y actualizaciones firmadas vía Windows Update API con punto de restauración previo. |
+| **Gestor Persistente de Tareas** | Cola secuencial en Rust (`jobs.rs`) y panel flotante minimizable: las instalaciones y actualizaciones siguen en segundo plano al cambiar de pestaña o minimizar a la bandeja. |
+| **Hooks de Sistema y Launchpad** | Reemplazo flotante acrílico del menú Inicio (tecla Windows) con iconos nativos limpios sin flecha de acceso directo y remapeo F1–F12 mediante `WH_KEYBOARD_LL`. |
+| **Escritorio y Barra de Tareas** | Personalización nativa (ocultar iconos, alineación, búsqueda, widgets, transparencia, fondo y modo oscuro) con respaldo automático en `%APPDATA%\Pulcro\desktop_backup.json`. |
 | **Interfaz y Configuración** | Temas **Sistema / Oscuro / Claro**, iconos ligeros con `lucide-react` y preferencias guardadas en local. |
 
 ---
@@ -75,10 +78,12 @@ Pulcro/
 │   ├── workflows/build.yml    # Pipeline de compilación en GitHub Actions
 │   └── pull_request_template.md
 ├── src/                       # Frontend React + TypeScript + Tailwind CSS
-│   ├── components/            # CircularGauge, LiveChart, Sidebar
+│   ├── components/            # CircularGauge, LiveChart, Sidebar, AppUpdatesTab, JobsDrawer
+│   ├── context/               # JobsContext (estado global de tareas en segundo plano)
 │   ├── types/ipc.ts           # Contratos IPC tipados con Rust
 │   ├── views/                 # Dashboard, Performance, Processes, Cleaner, Applications,
-│   │                          # Privacy, Startup, Launcher, Keyboard, Settings, About
+│   │                          # Privacy, Startup, Drivers, Launcher, LaunchpadOverlay,
+│   │                          # Keyboard, Desktop, Settings, About
 │   ├── App.tsx
 │   ├── index.css
 │   └── main.tsx
@@ -86,7 +91,8 @@ Pulcro/
 │   ├── capabilities/
 │   ├── icons/
 │   ├── src/
-│   │   ├── modules/           # apps, cleaner, hooks, privacy, processes, startup, telemetry
+│   │   ├── modules/           # apps, cleaner, desktop, drivers, hooks, jobs,
+│   │   │                      # privacy, processes, startup, telemetry, updater
 │   │   ├── main.rs
 │   │   └── state.rs
 │   ├── Cargo.toml

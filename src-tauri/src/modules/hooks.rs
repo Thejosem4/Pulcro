@@ -331,8 +331,12 @@ fn center_on_active_monitor(app: &AppHandle, win: &tauri::WebviewWindow) {
             let right = pos.x + size.width as i32;
             let bottom = pos.y + size.height as i32;
             if cx >= pos.x && cx < right && cy >= pos.y && cy < bottom {
-                let x = pos.x + ((size.width as i32 - win_size.width as i32) / 2);
-                let y = pos.y + ((size.height as i32 - win_size.height as i32) / 2);
+                let work = m.work_area();
+                let x = work.position.x + ((work.size.width as i32 - win_size.width as i32) / 2);
+                let margin_bottom = (20.0 * m.scale_factor()).round() as i32;
+                let y_above_taskbar =
+                    work.position.y + work.size.height as i32 - win_size.height as i32 - margin_bottom;
+                let y = y_above_taskbar.max(work.position.y + 16);
                 let _ = win.set_position(Position::Physical(PhysicalPosition { x, y }));
                 return;
             }

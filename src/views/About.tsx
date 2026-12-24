@@ -13,6 +13,7 @@ import {
   LayoutGrid,
   Keyboard,
   HardDrive,
+  Monitor,
 } from "lucide-react";
 
 interface AboutProps {
@@ -58,8 +59,8 @@ const MODULES = [
     soft: "var(--accent-emerald-soft)",
   },
   {
-    name: "Aplicaciones",
-    desc: "Inventario Win32 y UWP con detección de restos y sugerencias de bloatware.",
+    name: "Aplicaciones y Actualizaciones",
+    desc: "Inventario Win32/UWP, escáner de restos y actualizador bajo demanda con WinGet, pip, npm, Scoop y Chocolatey.",
     icon: Package,
     color: "var(--accent-amber)",
     soft: "var(--accent-amber-soft)",
@@ -72,18 +73,32 @@ const MODULES = [
     soft: "var(--accent-blue-soft)",
   },
   {
-    name: "Lanzador",
-    desc: "Cuadrícula personalizable de accesos directos con activación instantánea.",
+    name: "Controladores y Respaldo",
+    desc: "Inventario CIM/WMI, copia de seguridad y restauración con pnputil, y actualizaciones firmadas vía Windows Update.",
+    icon: HardDrive,
+    color: "var(--accent-emerald)",
+    soft: "var(--accent-emerald-soft)",
+  },
+  {
+    name: "Lanzador (Launchpad)",
+    desc: "Reemplazo flotante acrílico de Inicio con iconos limpios, búsqueda instantánea, apps fijadas y acciones de energía.",
     icon: LayoutGrid,
     color: "var(--accent-violet)",
     soft: "var(--accent-violet-soft)",
   },
   {
     name: "Teclado",
-    desc: "Remapeo de teclas F1–F12 ejecutado en hilo dedicado WH_KEYBOARD_LL.",
+    desc: "Remapeo multimedia de teclas F1–F12 ejecutado en hilo dedicado WH_KEYBOARD_LL.",
     icon: Keyboard,
     color: "var(--accent-amber)",
     soft: "var(--accent-amber-soft)",
+  },
+  {
+    name: "Escritorio y Barra de Tareas",
+    desc: "Personalización nativa de iconos, barra de tareas, tema y transparencia con respaldo automático de Windows.",
+    icon: Monitor,
+    color: "var(--accent-blue)",
+    soft: "var(--accent-blue-soft)",
   },
 ];
 

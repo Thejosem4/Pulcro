@@ -1,10 +1,13 @@
 use crate::modules::jobs::JobTask;
 use crate::state::AppState;
+use once_cell::sync::OnceCell;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
+use std::sync::Mutex;
 use tauri::{AppHandle, State};
 use walkdir::WalkDir;
 use windows::core::PCWSTR;
@@ -12,6 +15,16 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+static INSTALLED_DRIVER_IDS: OnceCell<Mutex<HashSet<String>>> = OnceCell::new();
+
+pub fn mark_drivers_installed(ids: &[String]) {
+    let set = INSTALLED_DRIVER_IDS.get_or_init(|| Mutex::new(HashSet::new()));
+    if let Ok(mut guard) = set.lock() {
+        for id in ids {
+            guard.insert(id.clone());
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DriverItem {
@@ -283,9 +296,16 @@ $list | ConvertTo-Json -Compress
             obj @ serde_json::Value::Object(_) => vec![obj],
             _ => Vec::new(),
         };
+        let installed_set: HashSet<String> = INSTALLED_DRIVER_IDS
+            .get()
+            .and_then(|m| m.lock().ok())
+            .map(|g| g.clone())
+            .unwrap_or_default();
+
         Ok(arr
             .into_iter()
             .filter_map(|v| serde_json::from_value::<DriverUpdateItem>(v).ok())
+            .filter(|item| !installed_set.contains(&item.update_id))
             .collect())
     })
     .await

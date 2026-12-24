@@ -700,11 +700,14 @@ Write-Output ("RESULT|" + $ok + "|" + $fail + "|" + [bool]$installRes.RebootRequ
                 ) {
                     Ok((0, detail)) => {
                         let reboot = detail.to_lowercase().ends_with("true");
+                        if !detail.starts_with("RESULT|0|") {
+                            crate::modules::drivers::mark_drivers_installed(&safe_ids);
+                        }
                         self.update_job(app, &job_id, |j| {
                             j.status = "completed".into();
                             j.requires_reboot = reboot;
                             j.detail = if reboot {
-                                "Controladores instalados (requiere reiniciar)".into()
+                                "Controladores instalados (requiere reiniciar para ocultar pendientes)".into()
                             } else {
                                 "Controladores instalados correctamente".into()
                             };

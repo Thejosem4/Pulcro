@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
@@ -54,6 +54,17 @@ export default function Drivers() {
     restoreJob?.status === "queued" || restoreJob?.status === "running";
   const isInstallActive =
     installJob?.status === "queued" || installJob?.status === "running";
+
+  useEffect(() => {
+    if (installJob?.status === "completed" && updates && updates.length > 0) {
+      invoke<DriverUpdateItem[]>("search_driver_updates")
+        .then((list) => {
+          setUpdates(list);
+          setSelectedUpdates(new Set(list.map((u) => u.update_id)));
+        })
+        .catch(() => {});
+    }
+  }, [installJob?.status]);
 
   const loadDrivers = async () => {
     setLoadingList(true);
@@ -148,21 +159,6 @@ export default function Drivers() {
             Inventario CIM/WMI, copia de seguridad con pnputil y actualizaciones firmadas vía Windows Update (100 % bajo demanda).
           </p>
         </div>
-        <button
-          type="button"
-          onClick={loadDrivers}
-          disabled={loadingList}
-          className="btn btn-primary text-sm"
-        >
-          {loadingList ? (
-            <Loader2 size={15} className="animate-spin" />
-          ) : (
-            <RefreshCw size={15} />
-          )}
-          <span>
-            {drivers.length === 0 ? "Cargar inventario" : "Actualizar inventario"}
-          </span>
-        </button>
       </div>
 
       {error && (
@@ -434,7 +430,7 @@ export default function Drivers() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Buscar dispositivo, fabricante o .inf..."
-              className="input text-xs w-64"
+              className="input text-xs w-56"
             />
             <select
               value={selectedClass}
@@ -447,6 +443,21 @@ export default function Drivers() {
                 </option>
               ))}
             </select>
+            <button
+              type="button"
+              onClick={loadDrivers}
+              disabled={loadingList}
+              className="btn btn-primary text-xs"
+            >
+              {loadingList ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <RefreshCw size={14} />
+              )}
+              <span>
+                {drivers.length === 0 ? "Cargar inventario" : "Actualizar"}
+              </span>
+            </button>
           </div>
         </div>
 
