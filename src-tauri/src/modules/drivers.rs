@@ -9,7 +9,6 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Mutex;
 use tauri::{AppHandle, State};
-use walkdir::WalkDir;
 use windows::core::PCWSTR;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
