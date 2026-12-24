@@ -123,7 +123,7 @@ export default function JobsDrawer() {
           )}
           <span className="text-xs font-medium">
             {totalActive > 0
-              ? `Instalando ${active_count}${queued_count > 0 ? ` · En cola ${queued_count}` : ""}`
+              ? `En curso ${active_count}${queued_count > 0 ? ` · En cola ${queued_count}` : ""}`
               : `${completed_count} completada(s) · ${jobs.length} total`}
           </span>
           <ChevronUp size={15} className="opacity-70" />

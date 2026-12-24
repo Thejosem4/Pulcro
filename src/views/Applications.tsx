@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -12,8 +12,10 @@ import {
   Search,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
-import { InstalledApp, LeftoverItem } from "../types/ipc";
+import { InstalledApp, JobItem, LeftoverItem } from "../types/ipc";
+import { useJobs } from "../context/JobsContext";
 import AppUpdatesTab from "../components/AppUpdatesTab";
 
 function formatBytes(bytes: number): string {
@@ -35,14 +37,25 @@ function formatSizeKb(kb: number): string {
 type AppTab = "win32" | "uwp" | "updates";
 
 export default function Applications() {
+  const { snapshot, cancelJob } = useJobs();
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [tab, setTab] = useState<AppTab>("win32");
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(false);
-  const [uninstallingId, setUninstallingId] = useState<string | null>(null);
   const [selectedUwpIds, setSelectedUwpIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const handledUninstallsRef = useRef<Set<string>>(new Set());
+
+  const uninstallJobByTarget = useMemo(() => {
+    const map = new Map<string, JobItem>();
+    for (const j of snapshot.jobs) {
+      if (j.kind === "app_uninstall") {
+        map.set(j.target, j);
+      }
+    }
+    return map;
+  }, [snapshot.jobs]);
 
   // Confirmación de desinstalación
   const [confirmApp, setConfirmApp] = useState<InstalledApp | null>(null);
@@ -74,6 +87,39 @@ export default function Applications() {
   useEffect(() => {
     loadApps();
   }, []);
+
+  useEffect(() => {
+    const newlyCompleted = snapshot.jobs.filter(
+      (j) =>
+        j.kind === "app_uninstall" &&
+        j.status === "completed" &&
+        !handledUninstallsRef.current.has(j.id),
+    );
+    if (newlyCompleted.length === 0) return;
+
+    const removedIds = new Set<string>();
+    const namesToScan: string[] = [];
+    for (const job of newlyCompleted) {
+      handledUninstallsRef.current.add(job.id);
+      removedIds.add(job.target);
+      const cleanName = job.title.replace(/^Desinstalar\s+/i, "").trim();
+      if (cleanName) namesToScan.push(cleanName);
+    }
+
+    setApps((prev) => prev.filter((a) => !removedIds.has(a.id)));
+    setSelectedUwpIds((prev) => {
+      const next = new Set(prev);
+      removedIds.forEach((id) => next.delete(id));
+      return next;
+    });
+
+    if (namesToScan.length > 0) {
+      setRecentUninstalled((prev) =>
+        Array.from(new Set([...namesToScan, ...prev])).slice(0, 10),
+      );
+      void runLeftoverScan(namesToScan);
+    }
+  }, [snapshot.jobs]);
 
   const win32Apps = useMemo(
     () => apps.filter((a) => a.app_type === "win32"),
@@ -136,37 +182,20 @@ export default function Applications() {
     setConfirmApp(null);
     if (!target) return;
 
-    setUninstallingId(target.id);
     setError(null);
     setStatusMsg(null);
     try {
-      await invoke("uninstall_app", {
+      await invoke<string>("uninstall_app", {
         appType: target.app_type,
         id: target.id,
+        name: target.name,
         uninstallString: target.uninstall_string,
       });
-      if (target.app_type === "uwp") {
-        setApps((prev) => prev.filter((a) => a.id !== target.id));
-        setSelectedUwpIds((prev) => {
-          const next = new Set(prev);
-          next.delete(target.id);
-          return next;
-        });
-        setStatusMsg(`Se desinstaló "${target.name}" correctamente.`);
-      } else {
-        setStatusMsg(
-          `Se abrió el desinstalador de "${target.name}". Cuando termine, pulsa Actualizar o busca restos.`,
-        );
-      }
-      const updatedRecent = Array.from(
-        new Set([target.name, ...recentUninstalled]),
-      ).slice(0, 8);
-      setRecentUninstalled(updatedRecent);
-      await runLeftoverScan([target.name]);
+      setStatusMsg(
+        `Desinstalación de "${target.name}" añadida a la cola en segundo plano.`,
+      );
     } catch (err) {
       setError(String(err));
-    } finally {
-      setUninstallingId(null);
     }
   };
 
@@ -177,38 +206,25 @@ export default function Applications() {
 
     setError(null);
     setStatusMsg(null);
-    setUninstallingId("__batch__");
-    let removed = 0;
-    const failed: string[] = [];
-    const removedNames: string[] = [];
-
+    let queued = 0;
     for (const app of toRemove) {
       try {
-        await invoke("uninstall_app", {
+        await invoke<string>("uninstall_app", {
           appType: "uwp",
           id: app.id,
+          name: app.name,
           uninstallString: app.uninstall_string,
         });
-        removed++;
-        removedNames.push(app.name);
-        setApps((prev) => prev.filter((a) => a.id !== app.id));
+        queued++;
       } catch {
-        failed.push(app.name);
+        // Ignorar individual si falta
       }
     }
-
     setSelectedUwpIds(new Set());
-    setUninstallingId(null);
-    if (removed > 0) {
+    if (queued > 0) {
       setStatusMsg(
-        `Se desinstalaron ${removed} apps UWP.${failed.length > 0 ? ` Fallaron: ${failed.length}.` : ""}`,
+        `Se encolaron ${queued} desinstalaciones UWP en segundo plano.`,
       );
-      setRecentUninstalled((prev) =>
-        Array.from(new Set([...removedNames, ...prev])).slice(0, 10),
-      );
-      await runLeftoverScan(removedNames);
-    } else if (failed.length > 0) {
-      setError(`No se pudieron desinstalar: ${failed.join(", ")}`);
     }
   };
 
@@ -256,7 +272,7 @@ export default function Applications() {
           <button
             className="btn btn-secondary"
             onClick={loadApps}
-            disabled={loading || uninstallingId !== null}
+            disabled={loading}
           >
             <RefreshCw
               size={15}
@@ -397,7 +413,6 @@ export default function Applications() {
             <button
               className="btn btn-secondary btn-sm"
               onClick={handleMarkSuggested}
-              disabled={uninstallingId !== null}
             >
               <Sparkles size={14} style={{ color: "var(--accent-amber)" }} />
               Marcar sugeridas ({suggestedUwp.length})
@@ -408,13 +423,8 @@ export default function Applications() {
             <button
               className="btn btn-danger btn-sm"
               onClick={() => setConfirmBatchUwp(true)}
-              disabled={uninstallingId !== null}
             >
-              {uninstallingId === "__batch__" ? (
-                <Loader2 size={14} className="animate-spin-gpu" />
-              ) : (
-                <Trash2 size={14} />
-              )}
+              <Trash2 size={14} />
               Desinstalar ({selectedUwpIds.size})
             </button>
           )}
@@ -471,7 +481,9 @@ export default function Applications() {
               </tr>
             ) : (
               visibleApps.map((app) => {
-                const isRemoving = uninstallingId === app.id;
+                const job = uninstallJobByTarget.get(app.id);
+                const isJobActive =
+                  job?.status === "queued" || job?.status === "running";
                 return (
                   <tr key={app.id}>
                     {tab === "uwp" && (
@@ -531,18 +543,39 @@ export default function Applications() {
                         >
                           <FolderSearch size={14} />
                         </button>
-                        <button
-                          className="btn btn-secondary btn-sm"
-                          onClick={() => setConfirmApp(app)}
-                          disabled={uninstallingId !== null}
-                        >
-                          {isRemoving ? (
-                            <Loader2 size={14} className="animate-spin-gpu" />
-                          ) : (
+                        {isJobActive && job ? (
+                          <div className="inline-flex items-center gap-1.5">
+                            <span
+                              className="inline-flex items-center gap-1 text-xs font-medium"
+                              style={{ color: "var(--accent)" }}
+                            >
+                              <Loader2 size={12} className="animate-spin-gpu" />
+                              {job.status === "queued"
+                                ? "En cola"
+                                : "Desinstalando..."}
+                            </span>
+                            <button
+                              className="btn btn-ghost btn-sm"
+                              style={{ color: "var(--danger)" }}
+                              onClick={() => void cancelJob(job.id)}
+                              title="Cancelar desinstalación"
+                            >
+                              <X size={13} />
+                              Cancelar
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            className="btn btn-secondary btn-sm"
+                            onClick={() => setConfirmApp(app)}
+                          >
                             <Trash2 size={14} />
-                          )}
-                          Desinstalar
-                        </button>
+                            {job?.status === "failed" ||
+                            job?.status === "cancelled"
+                              ? "Reintentar"
+                              : "Desinstalar"}
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

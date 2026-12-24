@@ -1,3 +1,5 @@
+use crate::modules::jobs::JobTask;
+use crate::state::AppState;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -6,6 +8,7 @@ use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use tauri::{AppHandle, State};
 use walkdir::WalkDir;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 use winreg::RegKey;
@@ -290,10 +293,13 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
 
 #[tauri::command]
 pub fn uninstall_app(
+    app: AppHandle,
+    state: State<'_, AppState>,
     app_type: String,
     id: String,
+    name: Option<String>,
     uninstall_string: String,
-) -> Result<(), String> {
+) -> Result<String, String> {
     if app_type.eq_ignore_ascii_case("uwp") {
         let pkg = if !id.trim().is_empty() {
             id.trim()
@@ -303,44 +309,29 @@ pub fn uninstall_app(
         if pkg.is_empty() {
             return Err("Identificador de paquete UWP vacío.".to_string());
         }
-        let escaped = pkg.replace('\'', "''");
-        let cmd = format!("Remove-AppxPackage -Package '{}'", escaped);
-        let output = Command::new("powershell")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-WindowStyle",
-                "Hidden",
-                "-Command",
-                &cmd,
-            ])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output()
-            .map_err(|e| format!("Error ejecutando PowerShell: {}", e))?;
-
-        if output.status.success() {
-            Ok(())
-        } else {
-            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-            Err(if stderr.is_empty() {
-                "No se pudo desinstalar la aplicación UWP.".to_string()
-            } else {
-                stderr
-            })
-        }
-    } else {
-        let cmd_str = uninstall_string.trim();
-        if cmd_str.is_empty() {
-            return Err("Cadena de desinstalación vacía.".to_string());
-        }
-        Command::new("cmd")
-            .args(["/C", cmd_str])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(|e| format!("No se pudo lanzar el desinstalador: {}", e))?;
-        crate::modules::hooks::invalidate_cache_internal();
-        Ok(())
+    } else if uninstall_string.trim().is_empty() {
+        return Err("Cadena de desinstalación vacía.".to_string());
     }
+
+    let display_name = name
+        .filter(|n| !n.trim().is_empty())
+        .unwrap_or_else(|| id.clone());
+    let target_key = id.clone();
+
+    let job_id = state.jobs.enqueue_installer(
+        &app,
+        "app_uninstall",
+        format!("Desinstalar {display_name}"),
+        target_key,
+        move |jid| JobTask::AppUninstall {
+            job_id: jid,
+            app_type,
+            app_id: id,
+            app_name: display_name,
+            uninstall_string,
+        },
+    );
+    Ok(job_id)
 }
 
 fn normalize_app_tokens(names: &[String]) -> Vec<(String, String)> {

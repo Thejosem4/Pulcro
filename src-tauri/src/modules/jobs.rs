@@ -45,6 +45,13 @@ pub enum JobTask {
         manager: String,
         package_name: String,
     },
+    AppUninstall {
+        job_id: String,
+        app_type: String,
+        app_id: String,
+        app_name: String,
+        uninstall_string: String,
+    },
     DriverExport {
         job_id: String,
         dest_dir: String,
@@ -358,12 +365,11 @@ impl JobsManager {
         child_pid.store(pid, Ordering::SeqCst);
 
         let last_line = Arc::new(Mutex::new(String::new()));
+        let last_err = Arc::new(Mutex::new(String::new()));
         if let Some(stdout) = child.stdout.take() {
             let ll = Arc::clone(&last_line);
             let app_c = app.clone();
             let jid = job_id.to_string();
-            let mgr_inner_dummy = ();
-            let _ = mgr_inner_dummy;
             thread::spawn(move || {
                 let reader = BufReader::new(stdout);
                 for line in reader.lines().flatten() {
@@ -381,6 +387,21 @@ impl JobsManager {
                 }
             });
         }
+        // Drenar stderr en hilo separado para evitar deadlock si supera el buffer del pipe
+        if let Some(stderr) = child.stderr.take() {
+            let le = Arc::clone(&last_err);
+            thread::spawn(move || {
+                let reader = BufReader::new(stderr);
+                for line in reader.lines().flatten() {
+                    let trimmed = line.trim();
+                    if !trimmed.is_empty() && trimmed.len() <= 180 {
+                        if let Ok(mut g) = le.lock() {
+                            *g = trimmed.to_string();
+                        }
+                    }
+                }
+            });
+        }
 
         loop {
             if cancel_flag.load(Ordering::SeqCst) {
@@ -393,10 +414,19 @@ impl JobsManager {
                 Ok(Some(status)) => {
                     child_pid.store(0, Ordering::SeqCst);
                     let code = status.code().unwrap_or(-1);
-                    let detail = last_line
+                    let out_detail = last_line
                         .lock()
                         .map(|g| g.clone())
                         .unwrap_or_default();
+                    let err_detail = last_err
+                        .lock()
+                        .map(|g| g.clone())
+                        .unwrap_or_default();
+                    let detail = if !out_detail.is_empty() {
+                        out_detail
+                    } else {
+                        err_detail
+                    };
                     return Ok((code, detail));
                 }
                 Ok(None) => {
@@ -414,6 +444,7 @@ impl JobsManager {
         let job_id = match &task {
             JobTask::WingetUpgrade { job_id, .. }
             | JobTask::DevUpgrade { job_id, .. }
+            | JobTask::AppUninstall { job_id, .. }
             | JobTask::DriverExport { job_id, .. }
             | JobTask::DriverRestore { job_id, .. }
             | JobTask::DriverInstall { job_id, .. } => job_id.clone(),
@@ -522,6 +553,80 @@ impl JobsManager {
                             j.status = "failed".into();
                             j.detail = format!("Error ({code})");
                             j.error = Some(detail);
+                            j.finished_at = Some(now_secs());
+                        });
+                    }
+                    Err(e) if e == "CANCELLED" => {}
+                    Err(e) => {
+                        self.update_job(app, &job_id, |j| {
+                            j.status = "failed".into();
+                            j.detail = "Error".into();
+                            j.error = Some(e);
+                            j.finished_at = Some(now_secs());
+                        });
+                    }
+                }
+            }
+            JobTask::AppUninstall {
+                app_type,
+                app_id,
+                app_name,
+                uninstall_string,
+                ..
+            } => {
+                let res = if app_type.eq_ignore_ascii_case("uwp") {
+                    let pkg = if !app_id.trim().is_empty() {
+                        app_id.trim()
+                    } else {
+                        uninstall_string.trim()
+                    };
+                    let escaped = pkg.replace('\'', "''");
+                    let ps_cmd = format!("Remove-AppxPackage -Package '{escaped}'");
+                    self.run_cancellable_command(
+                        app,
+                        &job_id,
+                        "powershell.exe",
+                        &[
+                            "-NoProfile",
+                            "-NonInteractive",
+                            "-WindowStyle",
+                            "Hidden",
+                            "-Command",
+                            &ps_cmd,
+                        ],
+                        &cancel_flag,
+                        &child_pid,
+                    )
+                } else {
+                    let cmd_str = uninstall_string.trim();
+                    self.run_cancellable_command(
+                        app,
+                        &job_id,
+                        "cmd.exe",
+                        &["/C", cmd_str],
+                        &cancel_flag,
+                        &child_pid,
+                    )
+                };
+
+                match res {
+                    Ok((0, _)) => {
+                        crate::modules::hooks::invalidate_cache_internal();
+                        self.update_job(app, &job_id, |j| {
+                            j.status = "completed".into();
+                            j.detail = format!("{app_name} desinstalado");
+                            j.finished_at = Some(now_secs());
+                        });
+                    }
+                    Ok((code, detail)) => {
+                        self.update_job(app, &job_id, |j| {
+                            j.status = "failed".into();
+                            j.detail = format!("Error ({code})");
+                            j.error = Some(if detail.is_empty() {
+                                format!("El desinstalador devolvió código {code}")
+                            } else {
+                                detail
+                            });
                             j.finished_at = Some(now_secs());
                         });
                     }

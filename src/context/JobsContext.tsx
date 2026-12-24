@@ -111,7 +111,11 @@ export function JobsProvider({
 
   const navigateToJobSource = useCallback(
     (job: JobItem) => {
-      if (job.kind === "winget_upgrade" || job.kind === "dev_upgrade") {
+      if (
+        job.kind === "winget_upgrade" ||
+        job.kind === "dev_upgrade" ||
+        job.kind === "app_uninstall"
+      ) {
         onNavigate("apps");
       } else {
         onNavigate("drivers");

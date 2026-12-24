@@ -265,6 +265,7 @@ export interface DesktopState {
 export type JobKind =
   | "winget_upgrade"
   | "dev_upgrade"
+  | "app_uninstall"
   | "driver_install"
   | "driver_export"
   | "driver_restore";
