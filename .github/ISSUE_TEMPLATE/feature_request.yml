@@ -1,0 +1,58 @@
+name: Solicitud de funcionalidad
+description: Propón una mejora o nueva característica para Pulcro Suite.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        ¿Tienes una idea para mejorar **Pulcro Suite**? Cuéntanos cómo ayudaría y asegúrate de que sea compatible con el enfoque ligero y sin telemetría del proyecto.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problema o necesidad
+      description: ¿Qué problema resuelve esta propuesta o qué te gustaría poder hacer?
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Solución propuesta
+      description: Describe cómo imaginas la funcionalidad o mejora en la interfaz/backend.
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Módulo relacionado
+      options:
+        - Dashboard / Monitorización
+        - Rendimiento / Procesos
+        - Limpieza
+        - Aplicaciones
+        - Privacidad
+        - Arranque
+        - Launcher / Teclado (Hooks)
+        - Configuración / UI / Temas
+        - Nuevo módulo / Otro
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternativas consideradas (opcional)
+      description: ¿Hay otras formas en que hayas pensado resolver esto?
+
+  - type: checkboxes
+    id: alignment
+    attributes:
+      label: Alineación con los principios del proyecto
+      options:
+        - label: La propuesta es local-first y no requiere telemetría ni servicios externos.
+          required: true
+        - label: No incrementa significativamente el uso de RAM o CPU en reposo.
+          required: false

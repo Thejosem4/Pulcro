@@ -1,0 +1,79 @@
+name: Reporte de error
+description: Informa sobre un fallo o comportamiento inesperado en Pulcro Suite.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Gracias por ayudarnos a mejorar **Pulcro Suite**. Por favor, completa los siguientes campos con el mayor detalle posible.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: Descripción del error
+      description: Explica de forma clara y concisa qué ocurrió.
+      placeholder: Describe el problema...
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Pasos para reproducirlo
+      description: Indica los pasos exactos para volver a generar el fallo.
+      placeholder: |
+        1. Abrir Pulcro Suite
+        2. Ir a la vista '...'
+        3. Hacer clic en '...'
+        4. Observar el error
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Comportamiento esperado
+      description: ¿Qué debería haber ocurrido?
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: Módulo afectado
+      options:
+        - Dashboard / Monitorización
+        - Rendimiento / Procesos
+        - Limpieza
+        - Aplicaciones
+        - Privacidad
+        - Arranque
+        - Launcher / Teclado (Hooks)
+        - Configuración / UI / Temas
+        - Instalador / Compilación (GitHub Actions)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Versión de Pulcro Suite
+      placeholder: "Ej.: v0.1.0 o commit hash"
+    validations:
+      required: true
+
+  - type: input
+    id: windows
+    attributes:
+      label: Versión de Windows
+      placeholder: "Ej.: Windows 11 23H2 (64-bit)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Registros o capturas (opcional)
+      description: Pega cualquier mensaje de error, salida de consola o adjunta capturas si aplica.
+      render: text

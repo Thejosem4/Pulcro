@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Política de Seguridad (reportar vulnerabilidades)
+    url: https://github.com/Thejosem4/Pulcro/blob/main/SECURITY.md
+    about: Si encontraste un problema de seguridad, repórtalo de forma privada siguiendo SECURITY.md.
+  - name: Guía de Contribución
+    url: https://github.com/Thejosem4/Pulcro/blob/main/CONTRIBUTING.md
+    about: Consulta las reglas de arquitectura, validación local y flujo de Pull Requests.

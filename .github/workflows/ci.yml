@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [ main ]
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend:
+    name: Validar frontend (TypeScript y Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Instalar dependencias frontend
+        run: npm install
+
+      - name: Comprobar tipos con TypeScript
+        run: npx tsc --noEmit
+
+      - name: Compilar frontend
+        run: npm run build
+
+      - name: Auditoría de dependencias (npm audit)
+        run: npm audit --audit-level=high
+        continue-on-error: true
