@@ -18,12 +18,10 @@ pub struct WingetUpdateItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WingetScanResult {
-    pub winget_available: boolean_alias,
+    pub winget_available: bool,
     pub message: Option<String>,
     pub items: Vec<WingetUpdateItem>,
 }
-
-type boolean_alias = bool;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpgradeActionResult {

@@ -680,14 +680,13 @@ fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
                         let copy_len = src_w.len().min(259);
                         sz_file[..copy_len].copy_from_slice(&src_w[..copy_len]);
                         let mut hicons = [HICON::default(); 1];
-                        let mut icon_ids = [0u32; 1];
                         let count = PrivateExtractIconsW(
                             &sz_file,
                             icon_idx,
                             64,
                             64,
                             Some(&mut hicons),
-                            Some(&mut icon_ids),
+                            None,
                             0,
                         );
                         if count > 0 && !hicons[0].is_invalid() {
