@@ -316,14 +316,12 @@ fn empty_recycle_bin() -> Result<(u64, u64), String> {
     }
     unsafe {
         let flags = SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND;
-        let hr = SHEmptyRecycleBinW(None, PCWSTR::null(), flags);
-        if hr.is_ok() {
-            Ok((size_before, count_before))
-        } else {
-            Err(format!(
+        match SHEmptyRecycleBinW(None, PCWSTR::null(), flags) {
+            Ok(()) => Ok((size_before, count_before)),
+            Err(err) => Err(format!(
                 "No se pudo vaciar la papelera ({})",
-                hr.message()
-            ))
+                err.message()
+            )),
         }
     }
 }
