@@ -162,21 +162,38 @@ fn main() {
 
             Ok(())
         })
-        .on_window_event(|window, event| match event {
-            WindowEvent::CloseRequested { api, .. } => {
-                // Minimizar a la bandeja y pausar polling (0 % CPU)
-                let _ = window.hide();
-                if let Some(st) = window.try_state::<AppState>() {
-                    st.polling_active.store(false, Ordering::Relaxed);
+        .on_window_event(|window, event| {
+            let label = window.label();
+            if label == "launchpad" {
+                match event {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        let _ = window.hide();
+                        api.prevent_close();
+                    }
+                    WindowEvent::Focused(false) => {
+                        let _ = window.hide();
+                    }
+                    _ => {}
                 }
-                api.prevent_close();
+                return;
             }
-            WindowEvent::Focused(focused) => {
-                if let Some(st) = window.try_state::<AppState>() {
-                    st.polling_active.store(*focused, Ordering::Relaxed);
+
+            match event {
+                WindowEvent::CloseRequested { api, .. } => {
+                    // Minimizar a la bandeja y pausar polling (0 % CPU)
+                    let _ = window.hide();
+                    if let Some(st) = window.try_state::<AppState>() {
+                        st.polling_active.store(false, Ordering::Relaxed);
+                    }
+                    api.prevent_close();
                 }
+                WindowEvent::Focused(focused) => {
+                    if let Some(st) = window.try_state::<AppState>() {
+                        st.polling_active.store(*focused, Ordering::Relaxed);
+                    }
+                }
+                _ => {}
             }
-            _ => {}
         })
         .invoke_handler(tauri::generate_handler![
             // Core
@@ -212,6 +229,9 @@ fn main() {
             modules::hooks::set_fn_remap,
             modules::hooks::list_launcher_apps,
             modules::hooks::launch_shortcut,
+            modules::hooks::open_launchpad_overlay,
+            modules::hooks::hide_launchpad_overlay,
+            modules::hooks::run_system_action,
         ])
         .run(tauri::generate_context!())
         .expect("Error ejecutando Pulcro Suite");

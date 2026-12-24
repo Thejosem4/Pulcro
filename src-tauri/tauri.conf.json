@@ -20,6 +20,19 @@
         "minHeight": 620,
         "center": true,
         "resizable": true
+      },
+      {
+        "label": "launchpad",
+        "title": "Pulcro Launchpad",
+        "width": 980,
+        "height": 660,
+        "center": true,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
       }
     ],
     "security": {

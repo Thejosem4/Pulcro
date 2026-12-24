@@ -154,6 +154,7 @@ export interface LauncherAppItem {
   lnk_path: string;
   target_category: string;
   hidden: boolean;
+  icon_data_url?: string | null;
 }
 
 export interface HooksStatus {

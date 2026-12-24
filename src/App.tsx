@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { AppConfig, ThemeMode, ViewId } from "./types/ipc";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./views/Dashboard";
@@ -11,6 +12,7 @@ import Privacy from "./views/Privacy";
 import Applications from "./views/Applications";
 import Startup from "./views/Startup";
 import Launcher from "./views/Launcher";
+import LaunchpadOverlay from "./views/LaunchpadOverlay";
 import Keyboard from "./views/Keyboard";
 import Settings from "./views/Settings";
 import About from "./views/About";
@@ -35,7 +37,16 @@ function resolveTheme(mode: ThemeMode): "dark" | "light" {
   return mode;
 }
 
+function getWindowLabel(): string {
+  try {
+    return getCurrentWebviewWindow().label;
+  } catch {
+    return "main";
+  }
+}
+
 export default function App() {
+  const [windowLabel] = useState<string>(getWindowLabel);
   const [activeView, setActiveView] = useState<ViewId>("dashboard");
   const [config, setConfig] = useState<AppConfig>(DEFAULT_CONFIG);
   const [isAdmin, setIsAdmin] = useState<boolean>(false);
@@ -44,6 +55,12 @@ export default function App() {
     invoke<AppConfig>("get_config")
       .then((cfg) => setConfig(cfg))
       .catch(() => {});
+
+    if (windowLabel === "launchpad") {
+      document.documentElement.style.background = "transparent";
+      document.body.style.background = "transparent";
+      return;
+    }
 
     invoke<boolean>("check_is_admin")
       .then((admin) => setIsAdmin(admin))
@@ -56,7 +73,7 @@ export default function App() {
     return () => {
       unlistenPromise.then((u) => u());
     };
-  }, []);
+  }, [windowLabel]);
 
   useEffect(() => {
     const apply = () => {
@@ -73,6 +90,10 @@ export default function App() {
       return () => media.removeEventListener("change", apply);
     }
   }, [config.theme]);
+
+  if (windowLabel === "launchpad") {
+    return <LaunchpadOverlay config={config} />;
+  }
 
   const handleUpdateConfig = async (patch: Partial<AppConfig>) => {
     const next = { ...config, ...patch };

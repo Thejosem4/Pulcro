@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   Eye,
   EyeOff,
   Play,
@@ -58,6 +59,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     fn_remap_enabled: config.fn_remap_enabled,
   });
   const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("Todas");
   const [page, setPage] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
@@ -80,24 +82,27 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     }, 2400);
   }, []);
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [appList, hookStatus] = await Promise.all([
-        invoke<LauncherAppItem[]>("list_launcher_apps"),
-        invoke<HooksStatus>("get_hooks_status"),
-      ]);
-      setApps(appList);
-      setStatus(hookStatus);
-    } catch (err) {
-      notify(`Error al cargar accesos directos: ${String(err)}`);
-    } finally {
-      setLoading(false);
-    }
-  }, [notify]);
+  const loadData = useCallback(
+    async (refresh = false) => {
+      setLoading(true);
+      try {
+        const [appList, hookStatus] = await Promise.all([
+          invoke<LauncherAppItem[]>("list_launcher_apps", { refresh }),
+          invoke<HooksStatus>("get_hooks_status"),
+        ]);
+        setApps(appList);
+        setStatus(hookStatus);
+      } catch (err) {
+        notify(`Error al cargar accesos directos: ${String(err)}`);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [notify],
+  );
 
   useEffect(() => {
-    loadData();
+    loadData(false);
   }, [loadData]);
 
   useEffect(() => {
@@ -115,25 +120,47 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     [config.hidden_apps],
   );
 
+  const categories = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const app of apps) {
+      const isHidden =
+        app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name);
+      if (!showHidden && isHidden) continue;
+      counts.set(
+        app.target_category,
+        (counts.get(app.target_category) ?? 0) + 1,
+      );
+    }
+    const top = Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6)
+      .map(([c]) => c);
+    return ["Todas", ...top];
+  }, [apps, hiddenSet, showHidden]);
+
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
     return apps.filter((app) => {
-      const isHidden = app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name);
+      const isHidden =
+        app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name);
       if (!showHidden && isHidden) return false;
+      if (category !== "Todas" && app.target_category !== category) {
+        return false;
+      }
       if (!q) return true;
       return (
         app.name.toLowerCase().includes(q) ||
         app.target_category.toLowerCase().includes(q)
       );
     });
-  }, [apps, hiddenSet, query, showHidden]);
+  }, [apps, hiddenSet, query, showHidden, category]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApps.length / perPage));
   const safePage = Math.min(page, totalPages - 1);
 
   useEffect(() => {
     setPage(0);
-  }, [query, cols, rows, showHidden]);
+  }, [query, cols, rows, showHidden, category]);
 
   const pageApps = useMemo(() => {
     const start = safePage * perPage;
@@ -148,7 +175,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       onUpdateConfig({ launcher_hook_enabled: next });
       notify(
         next
-          ? "Hook de tecla Windows activado (solo al pulsarla sola)"
+          ? "Tecla Windows ahora abre el Launchpad flotante (Ctrl+Esc conserva el menú nativo)"
           : "Hook de tecla Windows desactivado",
       );
     } catch (err) {
@@ -156,11 +183,23 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     }
   };
 
+  const handleOpenOverlay = async () => {
+    try {
+      await invoke("open_launchpad_overlay");
+    } catch (err) {
+      notify(`Error al abrir Launchpad: ${String(err)}`);
+    }
+  };
+
   const handleLaunch = async (app: LauncherAppItem, asAdmin: boolean) => {
     setCtxMenu(null);
     try {
       await invoke("launch_shortcut", { lnkPath: app.lnk_path, asAdmin });
-      notify(asAdmin ? `Abriendo ${app.name} como administrador` : `Abriendo ${app.name}`);
+      notify(
+        asAdmin
+          ? `Abriendo ${app.name} como administrador`
+          : `Abriendo ${app.name}`,
+      );
     } catch (err) {
       notify(`Error al abrir ${app.name}: ${String(err)}`);
     }
@@ -203,7 +242,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       }}
     >
       {/* Cabecera */}
-      <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
+      <div className="shrink-0 flex flex-wrap items-center justify-between gap-4 mb-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Launchpad</h1>
           <p className="text-sm opacity-70">
@@ -212,8 +251,17 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
-          {/* Toggle Hook tecla Windows */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleOpenOverlay}
+            className="btn btn-primary text-sm"
+            title="Abrir ventana flotante del Launchpad"
+          >
+            <ExternalLink size={15} />
+            <span>Abrir Launchpad</span>
+          </button>
+
           <button
             type="button"
             onClick={handleToggleHook}
@@ -221,10 +269,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             style={{
               backgroundColor: status.launcher_hook_enabled
                 ? "rgba(59, 130, 246, 0.16)"
-                : "var(--card-bg, rgba(128,128,128,0.08))",
+                : "var(--bg-card)",
               borderColor: status.launcher_hook_enabled
                 ? "rgba(59, 130, 246, 0.5)"
-                : "var(--border-color, rgba(128,128,128,0.22))",
+                : "var(--border)",
             }}
             title="Intercepta la tecla Windows solo cuando se pulsa y suelta sin combinar"
           >
@@ -257,8 +305,8 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             style={{
               backgroundColor: showSettings
                 ? "rgba(59, 130, 246, 0.15)"
-                : "var(--card-bg, rgba(128,128,128,0.08))",
-              borderColor: "var(--border-color, rgba(128,128,128,0.22))",
+                : "var(--bg-card)",
+              borderColor: "var(--border)",
             }}
             title="Ajustes de cuadrícula"
           >
@@ -267,13 +315,13 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
 
           <button
             type="button"
-            onClick={loadData}
+            onClick={() => loadData(true)}
             className="p-2 rounded-xl border transition-colors cursor-pointer"
             style={{
-              backgroundColor: "var(--card-bg, rgba(128,128,128,0.08))",
-              borderColor: "var(--border-color, rgba(128,128,128,0.22))",
+              backgroundColor: "var(--bg-card)",
+              borderColor: "var(--border)",
             }}
-            title="Reescanear accesos directos"
+            title="Reescanear accesos directos e iconos"
           >
             <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
           </button>
@@ -283,10 +331,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       {/* Panel de ajustes */}
       {showSettings && (
         <div
-          className="mb-4 p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-4 gap-4 text-sm"
+          className="shrink-0 mb-4 p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-4 gap-4 text-sm"
           style={{
-            backgroundColor: "var(--card-bg, rgba(128,128,128,0.07))",
-            borderColor: "var(--border-color, rgba(128,128,128,0.2))",
+            backgroundColor: "var(--bg-card)",
+            borderColor: "var(--border)",
           }}
         >
           <label className="flex flex-col gap-1.5">
@@ -332,7 +380,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               onClick={() => setShowHidden((v) => !v)}
               className="flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer"
               style={{
-                borderColor: "var(--border-color, rgba(128,128,128,0.25))",
+                borderColor: "var(--border)",
                 backgroundColor: showHidden
                   ? "rgba(59, 130, 246, 0.14)"
                   : "transparent",
@@ -345,13 +393,13 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         </div>
       )}
 
-      {/* Buscador estilo macOS */}
-      <div className="flex justify-center mb-6">
+      {/* Buscador + Categorías */}
+      <div className="shrink-0 flex flex-col items-center gap-3 mb-4">
         <div
           className="relative w-full max-w-md flex items-center px-3.5 py-2 rounded-2xl border"
           style={{
-            backgroundColor: "var(--card-bg, rgba(128,128,128,0.09))",
-            borderColor: "var(--border-color, rgba(128,128,128,0.22))",
+            backgroundColor: "var(--bg-card)",
+            borderColor: "var(--border)",
           }}
         >
           <Search size={16} className="opacity-60 mr-2.5 shrink-0" />
@@ -372,127 +420,183 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             </button>
           )}
         </div>
-      </div>
 
-      {/* Cuadrícula paginable */}
-      <div className="relative flex-1 flex items-center justify-center min-h-0">
-        {totalPages > 1 && (
-          <button
-            type="button"
-            disabled={safePage === 0}
-            onClick={() => setPage((p) => Math.max(0, p - 1))}
-            className="absolute left-0 z-10 p-2 rounded-full border disabled:opacity-25 transition-opacity cursor-pointer"
-            style={{
-              backgroundColor: "var(--card-bg, rgba(128,128,128,0.12))",
-              borderColor: "var(--border-color, rgba(128,128,128,0.25))",
-            }}
-            title="Página anterior"
-          >
-            <ChevronLeft size={20} />
-          </button>
-        )}
-
-        {loading ? (
-          <div className="text-sm opacity-70">Indexando aplicaciones...</div>
-        ) : pageApps.length === 0 ? (
-          <div className="text-sm opacity-70">
-            No se encontraron aplicaciones que coincidan con tu búsqueda.
-          </div>
-        ) : (
-          <div
-            className="grid gap-y-5 gap-x-4 w-full max-w-5xl px-10"
-            style={{
-              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-            }}
-          >
-            {pageApps.map((app) => {
-              const isHidden =
-                app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name);
-              return (
-                <button
-                  key={app.lnk_path}
-                  type="button"
-                  onClick={() => handleLaunch(app, false)}
-                  onContextMenu={(e) => handleContextMenu(e, app)}
-                  className="group flex flex-col items-center gap-2 p-2 rounded-2xl transition-transform hover:scale-105 cursor-pointer"
-                  style={{ opacity: isHidden ? 0.45 : 1 }}
-                  title={`${app.name}\nCategoría: ${app.target_category}\nClic derecho para más opciones`}
-                >
-                  <div
-                    className="flex items-center justify-center rounded-2xl shadow-md text-white font-semibold tracking-wide transition-shadow group-hover:shadow-lg"
-                    style={{
-                      width: iconSize,
-                      height: iconSize,
-                      fontSize: Math.max(16, Math.round(iconSize * 0.34)),
-                      background: getGradientForName(app.name),
-                    }}
-                  >
-                    {getInitials(app.name)}
-                  </div>
-                  <span className="text-xs font-medium text-center leading-tight line-clamp-2 max-w-full px-1">
-                    {app.name}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-
-        {totalPages > 1 && (
-          <button
-            type="button"
-            disabled={safePage >= totalPages - 1}
-            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-            className="absolute right-0 z-10 p-2 rounded-full border disabled:opacity-25 transition-opacity cursor-pointer"
-            style={{
-              backgroundColor: "var(--card-bg, rgba(128,128,128,0.12))",
-              borderColor: "var(--border-color, rgba(128,128,128,0.25))",
-            }}
-            title="Página siguiente"
-          >
-            <ChevronRight size={20} />
-          </button>
-        )}
-      </div>
-
-      {/* Paginación con puntos */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-center gap-2 pt-4">
-          {Array.from({ length: totalPages }).map((_, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => setPage(i)}
-              className="rounded-full transition-all cursor-pointer"
-              style={{
-                width: i === safePage ? 18 : 7,
-                height: 7,
-                backgroundColor:
-                  i === safePage ? "#3b82f6" : "rgba(128,128,128,0.35)",
-              }}
-              aria-label={`Ir a página ${i + 1}`}
-            />
-          ))}
+        <div className="flex flex-wrap justify-center gap-1.5">
+          {categories.map((cat) => {
+            const active = cat === category;
+            return (
+              <button
+                key={cat}
+                type="button"
+                onClick={() => setCategory(cat)}
+                className="px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer"
+                style={{
+                  backgroundColor: active ? "var(--accent)" : "var(--bg-card)",
+                  borderColor: active ? "var(--accent)" : "var(--border)",
+                  color: active ? "#ffffff" : "var(--text-secondary)",
+                }}
+              >
+                {cat}
+              </button>
+            );
+          })}
         </div>
-      )}
+      </div>
+
+      {/* Cuadrícula paginable con scroll seguro (sin solapamientos) */}
+      <div className="relative flex-1 min-h-0 flex items-stretch gap-2">
+        {totalPages > 1 && (
+          <div className="shrink-0 flex items-center">
+            <button
+              type="button"
+              disabled={safePage === 0}
+              onClick={() => setPage((p) => Math.max(0, p - 1))}
+              className="p-2 rounded-full border disabled:opacity-25 transition-opacity cursor-pointer"
+              style={{
+                backgroundColor: "var(--bg-card)",
+                borderColor: "var(--border)",
+              }}
+              title="Página anterior"
+            >
+              <ChevronLeft size={20} />
+            </button>
+          </div>
+        )}
+
+        <div className="flex-1 min-h-0 overflow-y-auto py-2 px-2">
+          {loading ? (
+            <div className="h-full flex items-center justify-center text-sm opacity-70">
+              Indexando aplicaciones e iconos...
+            </div>
+          ) : pageApps.length === 0 ? (
+            <div className="h-full flex items-center justify-center text-sm opacity-70">
+              No se encontraron aplicaciones que coincidan con tu búsqueda.
+            </div>
+          ) : (
+            <div
+              className="grid gap-y-4 gap-x-4 w-full max-w-5xl mx-auto"
+              style={{
+                gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+              }}
+            >
+              {pageApps.map((app) => {
+                const isHidden =
+                  app.hidden ||
+                  hiddenSet.has(app.lnk_path) ||
+                  hiddenSet.has(app.name);
+                return (
+                  <button
+                    key={app.lnk_path}
+                    type="button"
+                    onClick={() => handleLaunch(app, false)}
+                    onContextMenu={(e) => handleContextMenu(e, app)}
+                    className="group flex flex-col items-center gap-2 p-2 rounded-2xl transition-transform hover:scale-105 cursor-pointer"
+                    style={{ opacity: isHidden ? 0.45 : 1 }}
+                    title={`${app.name}\nCategoría: ${app.target_category}\nClic derecho para más opciones`}
+                  >
+                    {app.icon_data_url ? (
+                      <div
+                        className="rounded-2xl flex items-center justify-center shadow-md p-2"
+                        style={{
+                          width: `${iconSize}px`,
+                          height: `${iconSize}px`,
+                          backgroundColor: "var(--bg-card)",
+                          border: "1px solid var(--border)",
+                        }}
+                      >
+                        <img
+                          src={app.icon_data_url}
+                          alt={app.name}
+                          className="w-full h-full object-contain pointer-events-none"
+                          draggable={false}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className="rounded-2xl flex items-center justify-center text-white font-bold shadow-md"
+                        style={{
+                          width: `${iconSize}px`,
+                          height: `${iconSize}px`,
+                          fontSize: `${Math.round(iconSize * 0.34)}px`,
+                          background: getGradientForName(app.name),
+                        }}
+                      >
+                        {getInitials(app.name)}
+                      </div>
+                    )}
+                    <span className="text-xs font-medium text-center leading-tight line-clamp-2 w-full">
+                      {app.name}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {totalPages > 1 && (
+          <div className="shrink-0 flex items-center">
+            <button
+              type="button"
+              disabled={safePage >= totalPages - 1}
+              onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+              className="p-2 rounded-full border disabled:opacity-25 transition-opacity cursor-pointer"
+              style={{
+                backgroundColor: "var(--bg-card)",
+                borderColor: "var(--border)",
+              }}
+              title="Página siguiente"
+            >
+              <ChevronRight size={20} />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Puntos de paginación + nota Ctrl+Esc */}
+      <div className="shrink-0 flex flex-col items-center gap-2 pt-3">
+        {totalPages > 1 && (
+          <div className="flex items-center gap-2">
+            {Array.from({ length: totalPages }).map((_, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => setPage(idx)}
+                className="h-2 rounded-full transition-all cursor-pointer"
+                style={{
+                  width: idx === safePage ? "18px" : "8px",
+                  backgroundColor:
+                    idx === safePage
+                      ? "#3b82f6"
+                      : "rgba(128,128,128,0.35)",
+                }}
+                aria-label={`Ir a página ${idx + 1}`}
+              />
+            ))}
+          </div>
+        )}
+        <p className="text-xs opacity-60">
+          Pulsa <strong>Tecla Win</strong> para abrir el Launchpad flotante ·{" "}
+          <strong>Ctrl + Esc</strong> abre el menú Inicio de Windows.
+        </p>
+      </div>
 
       {/* Menú contextual */}
       {ctxMenu && (
         <div
-          className="fixed z-50 w-52 rounded-xl border shadow-xl p-1.5 text-sm backdrop-blur-md"
+          className="fixed z-50 w-52 rounded-xl border shadow-xl py-1.5 text-sm"
           style={{
             left: ctxMenu.x,
             top: ctxMenu.y,
-            backgroundColor: "var(--panel-bg, rgba(28, 28, 32, 0.94))",
-            borderColor: "var(--border-color, rgba(128,128,128,0.28))",
-            color: "var(--text-primary, inherit)",
+            backgroundColor: "var(--bg-sidebar)",
+            borderColor: "var(--border)",
           }}
           onClick={(e) => e.stopPropagation()}
         >
           <button
             type="button"
             onClick={() => handleLaunch(ctxMenu.app, false)}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-blue-500/20 text-left cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
           >
             <Play size={14} />
             <span>Abrir</span>
@@ -500,20 +604,17 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           <button
             type="button"
             onClick={() => handleLaunch(ctxMenu.app, true)}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-blue-500/20 text-left cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
           >
             <Shield size={14} />
-            <span>Abrir como admin</span>
+            <span>Abrir como administrador</span>
           </button>
-          <div className="my-1 border-t border-white/10" />
           <button
             type="button"
             onClick={() => handleToggleHide(ctxMenu.app)}
-            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-blue-500/20 text-left cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
           >
-            {hiddenSet.has(ctxMenu.app.lnk_path) ||
-            hiddenSet.has(ctxMenu.app.name) ||
-            ctxMenu.app.hidden ? (
+            {hiddenSet.has(ctxMenu.app.lnk_path) ? (
               <>
                 <Eye size={14} />
                 <span>Mostrar en Launchpad</span>
@@ -521,22 +622,15 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             ) : (
               <>
                 <EyeOff size={14} />
-                <span>Ocultar</span>
+                <span>Ocultar del Launchpad</span>
               </>
             )}
           </button>
         </div>
       )}
 
-      {/* Toast */}
       {toast && (
-        <div
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl border text-xs font-medium shadow-lg backdrop-blur-md"
-          style={{
-            backgroundColor: "var(--panel-bg, rgba(28, 28, 32, 0.92))",
-            borderColor: "var(--border-color, rgba(128,128,128,0.28))",
-          }}
-        >
+        <div className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-sm shadow-lg border border-white/10">
           {toast}
         </div>
       )}

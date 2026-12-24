@@ -2,14 +2,21 @@ use crate::state::{AppState, KeyboardMapping};
 use once_cell::sync::OnceCell;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::os::windows::process::CommandExt;
 use std::path::Path;
+use std::process::Command;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager, State};
 use walkdir::WalkDir;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
+};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
@@ -17,12 +24,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_MEDIA_PREV_TRACK, VK_MENU, VK_RWIN, VK_S, VK_SHIFT, VK_SNAPSHOT, VK_VOLUME_DOWN,
     VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
-use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, GetMessageW, SetWindowsHookExW, TranslateMessage,
-    UnhookWindowsHookEx, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, SW_SHOWNORMAL, WH_KEYBOARD_LL,
-    WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+use windows::Win32::UI::Shell::{
+    SHGetFileInfoW, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
 };
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallNextHookEx, DestroyIcon, DispatchMessageW, GetIconInfo, GetMessageW, SetWindowsHookExW,
+    TranslateMessage, UnhookWindowsHookEx, ICONINFO, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
+    SW_SHOWNORMAL, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+};
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const ACTION_NONE: u8 = 0;
 const ACTION_BRIGHTNESS_DOWN: u8 = 1;
@@ -46,6 +57,7 @@ static HOOK_STARTED: AtomicBool = AtomicBool::new(false);
 static LAUNCHER_FLAG: OnceCell<Arc<AtomicBool>> = OnceCell::new();
 static FN_REMAP_FLAG: OnceCell<Arc<AtomicBool>> = OnceCell::new();
 static DISPATCHER_THREAD: OnceCell<thread::Thread> = OnceCell::new();
+static APPS_CACHE: OnceCell<Mutex<Option<Vec<LauncherAppItem>>>> = OnceCell::new();
 
 // Mapeo predeterminado F1..F12 sincronizado con AppConfig::default()
 static FN_ACTIONS: [AtomicU8; 12] = [
@@ -69,6 +81,7 @@ pub struct LauncherAppItem {
     pub lnk_path: String,
     pub target_category: String,
     pub hidden: bool,
+    pub icon_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -201,10 +214,7 @@ fn execute_fn_action(code: u8) -> bool {
             send_combo(VK_LWIN.0, VK_S.0);
             true
         }
-        ACTION_BRIGHTNESS_DOWN | ACTION_BRIGHTNESS_UP => {
-            // Reservado para control futuro sin asignaciones en hook
-            false
-        }
+        ACTION_BRIGHTNESS_DOWN | ACTION_BRIGHTNESS_UP => false,
         _ => false,
     }
 }
@@ -217,7 +227,6 @@ unsafe extern "system" fn low_level_keyboard_proc(
     if n_code >= 0 && l_param.0 != 0 {
         let kb = &*(l_param.0 as *const KBDLLHOOKSTRUCT);
 
-        // Ignorar eventos inyectados por SendInput para evitar recursión
         if (kb.flags.0 & LLKHF_INJECTED.0) != 0 {
             return CallNextHookEx(None, n_code, w_param, l_param);
         }
@@ -232,7 +241,6 @@ unsafe extern "system" fn low_level_keyboard_proc(
             .map(|f| f.load(Ordering::Relaxed))
             .unwrap_or(false);
 
-        // 1. Interceptación de tecla Windows solo cuando se pulsa y suelta sola
         if vk == VK_LWIN.0 || vk == VK_RWIN.0 {
             if is_down {
                 WIN_DOWN.store(true, Ordering::Relaxed);
@@ -241,7 +249,6 @@ unsafe extern "system" fn low_level_keyboard_proc(
                 let was_down = WIN_DOWN.swap(false, Ordering::Relaxed);
                 let combo_used = WIN_COMBO_USED.swap(false, Ordering::Relaxed);
                 if launcher_on && was_down && !combo_used {
-                    // Tecla fantasma 0xE8 para evitar abrir el menú Inicio de Windows
                     send_tap(0xE8);
                     LAUNCHER_PENDING.store(true, Ordering::Release);
                     if let Some(t) = DISPATCHER_THREAD.get() {
@@ -252,12 +259,10 @@ unsafe extern "system" fn low_level_keyboard_proc(
             return CallNextHookEx(None, n_code, w_param, l_param);
         }
 
-        // Si cualquier otra tecla se pulsa con Win abajo, es una combinación (Win+E, Win+R, etc.)
         if is_down && WIN_DOWN.load(Ordering::Relaxed) {
             WIN_COMBO_USED.store(true, Ordering::Relaxed);
         }
 
-        // 2. Remapeo de F1..F12 sin modificadores
         let fn_on = FN_REMAP_FLAG
             .get()
             .map(|f| f.load(Ordering::Relaxed))
@@ -281,6 +286,26 @@ unsafe extern "system" fn low_level_keyboard_proc(
     CallNextHookEx(None, n_code, w_param, l_param)
 }
 
+fn toggle_launchpad_window(app: &AppHandle) {
+    if let Some(win) = app.get_webview_window("launchpad") {
+        let is_visible = win.is_visible().unwrap_or(false);
+        let is_focused = win.is_focused().unwrap_or(false);
+        if is_visible && is_focused {
+            let _ = win.hide();
+        } else {
+            let _ = win.center();
+            let _ = win.show();
+            let _ = win.set_focus();
+            let _ = app.emit("launchpad-opened", ());
+        }
+    } else if let Some(win) = app.get_webview_window("main") {
+        let _ = win.show();
+        let _ = win.unminimize();
+        let _ = win.set_focus();
+        let _ = app.emit("open-launcher", ());
+    }
+}
+
 pub fn start_keyboard_hook_thread(
     app_handle: AppHandle,
     launcher_enabled: Arc<AtomicBool>,
@@ -293,7 +318,6 @@ pub fn start_keyboard_hook_thread(
     let _ = LAUNCHER_FLAG.set(launcher_enabled);
     let _ = FN_REMAP_FLAG.set(fn_remap_enabled);
 
-    // Hilo despachador ultra-ligero (0% CPU en espera vía thread::park)
     let dispatch_handle = app_handle.clone();
     let _ = thread::Builder::new()
         .name("pulcro-hook-dispatcher".into())
@@ -302,17 +326,11 @@ pub fn start_keyboard_hook_thread(
             loop {
                 thread::park();
                 if LAUNCHER_PENDING.swap(false, Ordering::AcqRel) {
-                    if let Some(win) = dispatch_handle.get_webview_window("main") {
-                        let _ = win.show();
-                        let _ = win.unminimize();
-                        let _ = win.set_focus();
-                    }
-                    let _ = dispatch_handle.emit("open-launcher", ());
+                    toggle_launchpad_window(&dispatch_handle);
                 }
             }
         });
 
-    // Hilo dedicado para WH_KEYBOARD_LL con bucle de mensajes Win32
     let _ = thread::Builder::new()
         .name("pulcro-keyboard-hook".into())
         .spawn(move || unsafe {
@@ -340,6 +358,208 @@ pub fn start_keyboard_hook_thread(
             let _ = UnhookWindowsHookEx(hook);
             HOOK_RUNNING.store(false, Ordering::Relaxed);
         });
+}
+
+// --- Codificación ligera PNG (bloque DEFLATE sin compresión) + Base64 para iconos ---
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &b in data {
+        crc ^= b as u32;
+        for _ in 0..8 {
+            let mask = (crc & 1).wrapping_neg();
+            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
+        }
+    }
+    !crc
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let mut a = 1u32;
+    let mut b = 0u32;
+    for &byte in data {
+        a = (a + byte as u32) % 65521;
+        b = (b + a) % 65521;
+    }
+    (b << 16) | a
+}
+
+fn write_png_chunk(out: &mut Vec<u8>, tag: &[u8; 4], payload: &[u8]) {
+    out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+    out.extend_from_slice(tag);
+    out.extend_from_slice(payload);
+    let mut crc_buf = Vec::with_capacity(4 + payload.len());
+    crc_buf.extend_from_slice(tag);
+    crc_buf.extend_from_slice(payload);
+    out.extend_from_slice(&crc32(&crc_buf).to_be_bytes());
+}
+
+fn encode_rgba_to_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let row_bytes = (width as usize) * 4 + 1;
+    let mut raw = Vec::with_capacity(row_bytes * (height as usize));
+    for y in 0..(height as usize) {
+        raw.push(0); // Filter type 0 (None)
+        let start = y * (width as usize) * 4;
+        raw.extend_from_slice(&rgba[start..start + (width as usize) * 4]);
+    }
+
+    // Zlib stream con bloques DEFLATE sin compresión (máx 65535 bytes por bloque)
+    let mut zlib = Vec::with_capacity(raw.len() + 32);
+    zlib.push(0x78);
+    zlib.push(0x01);
+    let mut offset = 0usize;
+    while offset < raw.len() {
+        let chunk_len = (raw.len() - offset).min(65535);
+        let is_last = offset + chunk_len == raw.len();
+        zlib.push(if is_last { 0x01 } else { 0x00 });
+        let len_u16 = chunk_len as u16;
+        zlib.extend_from_slice(&len_u16.to_le_bytes());
+        zlib.extend_from_slice(&(!len_u16).to_le_bytes());
+        zlib.extend_from_slice(&raw[offset..offset + chunk_len]);
+        offset += chunk_len;
+    }
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut png = Vec::with_capacity(zlib.len() + 64);
+    png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
+
+    let mut ihdr = Vec::with_capacity(13);
+    ihdr.extend_from_slice(&width.to_be_bytes());
+    ihdr.extend_from_slice(&height.to_be_bytes());
+    ihdr.push(8); // bit depth
+    ihdr.push(6); // RGBA
+    ihdr.push(0);
+    ihdr.push(0);
+    ihdr.push(0);
+    write_png_chunk(&mut png, b"IHDR", &ihdr);
+    write_png_chunk(&mut png, b"IDAT", &zlib);
+    write_png_chunk(&mut png, b"IEND", &[]);
+    png
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        out.push(TABLE[b0 >> 2] as char);
+        out.push(TABLE[((b0 & 0x03) << 4) | (b1 >> 4)] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[((b1 & 0x0F) << 2) | (b2 >> 6)] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[b2 & 0x3F] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
+    let path_w: Vec<u16> = format!("{}\0", lnk_path).encode_utf16().collect();
+    unsafe {
+        let mut sfi = SHFILEINFOW::default();
+        let res = SHGetFileInfoW(
+            PCWSTR(path_w.as_ptr()),
+            Default::default(),
+            Some(&mut sfi),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if res == 0 || sfi.hIcon.is_invalid() {
+            return None;
+        }
+
+        let mut icon_info = ICONINFO::default();
+        let got_info = GetIconInfo(sfi.hIcon, &mut icon_info).is_ok();
+        let _ = DestroyIcon(sfi.hIcon);
+        if !got_info {
+            return None;
+        }
+
+        let result = (|| {
+            if icon_info.hbmColor.is_invalid() {
+                return None;
+            }
+            let mut bmp = BITMAP::default();
+            if GetObjectW(
+                HGDIOBJ(icon_info.hbmColor.0),
+                std::mem::size_of::<BITMAP>() as i32,
+                Some(&mut bmp as *mut _ as *mut _),
+            ) == 0
+            {
+                return None;
+            }
+
+            let w = bmp.bmWidth;
+            let h = bmp.bmHeight;
+            if w <= 0 || h <= 0 || w > 128 || h > 128 {
+                return None;
+            }
+
+            let hdc = CreateCompatibleDC(None);
+            if hdc.is_invalid() {
+                return None;
+            }
+
+            let mut bmi = BITMAPINFO::default();
+            bmi.bmiHeader = BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: w,
+                biHeight: -h, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            };
+
+            let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+            let lines = GetDIBits(
+                hdc,
+                icon_info.hbmColor,
+                0,
+                h as u32,
+                Some(pixels.as_mut_ptr() as *mut _),
+                &mut bmi,
+                DIB_RGB_COLORS,
+            );
+            let _ = DeleteDC(hdc);
+            if lines == 0 {
+                return None;
+            }
+
+            let mut has_alpha = false;
+            for px in pixels.chunks_exact_mut(4) {
+                px.swap(0, 2); // BGRA -> RGBA
+                if px[3] != 0 {
+                    has_alpha = true;
+                }
+            }
+            if !has_alpha {
+                for px in pixels.chunks_exact_mut(4) {
+                    if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                        px[3] = 255;
+                    }
+                }
+            }
+
+            let png = encode_rgba_to_png(w as u32, h as u32, &pixels);
+            Some(format!("data:image/png;base64,{}", base64_encode(&png)))
+        })();
+
+        if !icon_info.hbmColor.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(icon_info.hbmColor.0));
+        }
+        if !icon_info.hbmMask.is_invalid() {
+            let _ = DeleteObject(HGDIOBJ(icon_info.hbmMask.0));
+        }
+        result
+    }
 }
 
 #[tauri::command]
@@ -375,6 +595,85 @@ pub fn set_fn_remap(state: State<'_, AppState>, enabled: bool) -> Result<(), Str
     Ok(())
 }
 
+#[tauri::command]
+pub fn open_launchpad_overlay(app: AppHandle) -> Result<(), String> {
+    toggle_launchpad_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_launchpad_overlay(app: AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("launchpad") {
+        let _ = win.hide();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn run_system_action(action: String) -> Result<(), String> {
+    match action.as_str() {
+        "explorer" => {
+            Command::new("explorer.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        "settings" => {
+            Command::new("cmd.exe")
+                .args(["/C", "start", "ms-settings:"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        "taskmgr" => {
+            Command::new("taskmgr.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        "terminal" => {
+            let res = Command::new("wt.exe")
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+            if res.is_err() {
+                Command::new("powershell.exe")
+                    .spawn()
+                    .map_err(|e| e.to_string())?;
+            }
+        }
+        "lock" => {
+            Command::new("rundll32.exe")
+                .args(["user32.dll,LockWorkStation"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        "sleep" => {
+            Command::new("rundll32.exe")
+                .args(["powrprof.dll,SetSuspendState", "0,1,0"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        "restart" => {
+            Command::new("shutdown.exe")
+                .args(["/r", "/t", "0"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        "shutdown" => {
+            Command::new("shutdown.exe")
+                .args(["/s", "/t", "0"])
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        _ => return Err("Acción de sistema no reconocida".into()),
+    }
+    Ok(())
+}
+
 fn categorize_shortcut(path: &Path, root: &Path) -> String {
     if let Ok(rel) = path.strip_prefix(root) {
         let mut components = rel.components();
@@ -388,12 +687,32 @@ fn categorize_shortcut(path: &Path, root: &Path) -> String {
 }
 
 #[tauri::command]
-pub fn list_launcher_apps(state: State<'_, AppState>) -> Result<Vec<LauncherAppItem>, String> {
+pub fn list_launcher_apps(
+    state: State<'_, AppState>,
+    refresh: Option<bool>,
+) -> Result<Vec<LauncherAppItem>, String> {
     let hidden_set: HashSet<String> = state
         .config
         .lock()
         .map(|cfg| cfg.hidden_apps.iter().cloned().collect())
         .unwrap_or_default();
+
+    let cache = APPS_CACHE.get_or_init(|| Mutex::new(None));
+    if !refresh.unwrap_or(false) {
+        if let Ok(guard) = cache.lock() {
+            if let Some(cached) = guard.as_ref() {
+                let updated = cached
+                    .iter()
+                    .map(|item| {
+                        let mut c = item.clone();
+                        c.hidden = hidden_set.contains(&c.lnk_path) || hidden_set.contains(&c.name);
+                        c
+                    })
+                    .collect();
+                return Ok(updated);
+            }
+        }
+    }
 
     let mut roots: Vec<String> = Vec::new();
     if let Ok(pd) = std::env::var("PROGRAMDATA") {
@@ -405,6 +724,10 @@ pub fn list_launcher_apps(state: State<'_, AppState>) -> Result<Vec<LauncherAppI
 
     let mut seen_names: HashSet<String> = HashSet::new();
     let mut items: Vec<LauncherAppItem> = Vec::new();
+
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+    }
 
     for root_str in roots {
         let root_path = Path::new(&root_str);
@@ -428,7 +751,6 @@ pub fn list_launcher_apps(state: State<'_, AppState>) -> Result<Vec<LauncherAppI
                 continue;
             };
             let lower = stem.to_lowercase();
-            // Filtrar accesos directos de desinstalación y ayuda para un Launchpad limpio
             if lower.contains("uninstall")
                 || lower.contains("desinstalar")
                 || lower.contains("readme")
@@ -443,17 +765,28 @@ pub fn list_launcher_apps(state: State<'_, AppState>) -> Result<Vec<LauncherAppI
             let lnk_path = path.to_string_lossy().to_string();
             let hidden = hidden_set.contains(&lnk_path) || hidden_set.contains(stem);
             let target_category = categorize_shortcut(path, root_path);
+            let icon_data_url = extract_shortcut_icon_data_url(&lnk_path);
 
             items.push(LauncherAppItem {
                 name: stem.to_string(),
                 lnk_path,
                 target_category,
                 hidden,
+                icon_data_url,
             });
         }
     }
 
+    unsafe {
+        CoUninitialize();
+    }
+
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+
+    if let Ok(mut guard) = cache.lock() {
+        *guard = Some(items.clone());
+    }
+
     Ok(items)
 }
 
