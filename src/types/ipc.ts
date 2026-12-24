@@ -12,6 +12,7 @@ export type ViewId =
   | "drivers"
   | "launcher"
   | "keyboard"
+  | "desktop"
   | "settings"
   | "about";
 
@@ -25,6 +26,9 @@ export interface AppConfig {
   launcher_rows: number;
   launcher_icon_size: number;
   hidden_apps: string[];
+  pinned_apps?: string[];
+  launchpad_acrylic?: boolean;
+  show_filler_apps?: boolean;
   keyboard_mappings: KeyboardMapping[];
 }
 
@@ -239,4 +243,55 @@ export interface DriverInstallResult {
   reboot_required: boolean;
   restore_point_created: boolean;
   message: string;
+}
+
+// --- Fase 3: Personalización del Escritorio ---
+export interface DesktopState {
+  has_backup: boolean;
+  hide_desktop_icons: boolean;
+  hide_recycle_bin: boolean;
+  hide_user_files: boolean;
+  apps_dark_mode: boolean;
+  system_dark_mode: boolean;
+  taskbar_centered: boolean;
+  searchbox_mode: number; // 0=oculta, 1=solo icono, 2=icono+etiqueta, 3=caja completa
+  show_task_view: boolean;
+  show_widgets: boolean;
+  transparency_enabled: boolean;
+  wallpaper_path: string;
+}
+
+// --- Fase 4: Gestor Persistente de Tareas en Segundo Plano ---
+export type JobKind =
+  | "winget_upgrade"
+  | "dev_upgrade"
+  | "driver_install"
+  | "driver_export"
+  | "driver_restore";
+
+export type JobStatus =
+  | "queued"
+  | "running"
+  | "completed"
+  | "failed"
+  | "cancelled";
+
+export interface JobItem {
+  id: string;
+  kind: JobKind;
+  title: string;
+  target: string;
+  status: JobStatus;
+  detail: string;
+  requires_reboot: boolean;
+  created_at: number;
+  finished_at: number | null;
+  error: string | null;
+}
+
+export interface JobsSnapshot {
+  jobs: JobItem[];
+  active_count: number;
+  queued_count: number;
+  completed_count: number;
 }

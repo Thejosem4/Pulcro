@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertCircle,
@@ -8,21 +8,22 @@ import {
   PackageCheck,
   RefreshCw,
   Terminal,
+  X,
 } from "lucide-react";
 import {
   DevManagerStatus,
   DevPackageUpdate,
-  UpgradeActionResult,
+  JobItem,
   WingetScanResult,
 } from "../types/ipc";
+import { useJobs } from "../context/JobsContext";
 
 export default function AppUpdatesTab() {
+  const { snapshot, cancelJob } = useJobs();
   const [includeUnknown, setIncludeUnknown] = useState(false);
   const [includePinned, setIncludePinned] = useState(false);
   const [scanningWinget, setScanningWinget] = useState(false);
   const [wingetResult, setWingetResult] = useState<WingetScanResult | null>(null);
-  const [upgradingIds, setUpgradingIds] = useState<Set<string>>(new Set());
-  const [results, setResults] = useState<Record<string, UpgradeActionResult>>({});
   const [error, setError] = useState<string | null>(null);
 
   // Extra opcional: gestores de desarrollo (100 % bajo demanda)
@@ -30,12 +31,21 @@ export default function AppUpdatesTab() {
   const [devManagers, setDevManagers] = useState<DevManagerStatus[] | null>(null);
   const [scanningDevId, setScanningDevId] = useState<string | null>(null);
   const [devUpdates, setDevUpdates] = useState<Record<string, DevPackageUpdate[]>>({});
-  const [devResults, setDevResults] = useState<Record<string, UpgradeActionResult>>({});
+
+  // Mapa rápido del último trabajo por target ("wingetId" o "mgr:pkg")
+  const latestJobByTarget = useMemo(() => {
+    const map = new Map<string, JobItem>();
+    for (const j of snapshot.jobs) {
+      if (j.kind === "winget_upgrade" || j.kind === "dev_upgrade") {
+        map.set(j.target, j);
+      }
+    }
+    return map;
+  }, [snapshot.jobs]);
 
   const handleScanWinget = async () => {
     setScanningWinget(true);
     setError(null);
-    setResults({});
     try {
       const res = await invoke<WingetScanResult>("check_winget_updates", {
         includeUnknown,
@@ -49,30 +59,28 @@ export default function AppUpdatesTab() {
     }
   };
 
-  const handleUpgradeOne = async (id: string) => {
-    setUpgradingIds((prev) => new Set(prev).add(id));
+  const handleUpgradeOne = async (id: string, name: string) => {
+    setError(null);
     try {
-      const res = await invoke<UpgradeActionResult>("upgrade_winget_package", { id });
-      setResults((prev) => ({ ...prev, [id]: res }));
+      await invoke<string>("upgrade_winget_package", { id, name });
     } catch (err) {
-      setResults((prev) => ({
-        ...prev,
-        [id]: { id, success: false, message: String(err) },
-      }));
-    } finally {
-      setUpgradingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
+      setError(`No se pudo encolar ${name}: ${String(err)}`);
     }
   };
 
   const handleUpgradeAllWinget = async () => {
     if (!wingetResult?.items.length) return;
     for (const item of wingetResult.items) {
-      if (results[item.id]?.success) continue;
-      await handleUpgradeOne(item.id);
+      const existing = latestJobByTarget.get(item.id);
+      if (
+        existing &&
+        (existing.status === "queued" ||
+          existing.status === "running" ||
+          existing.status === "completed")
+      ) {
+        continue;
+      }
+      await handleUpgradeOne(item.id, item.name);
     }
   };
 
@@ -105,26 +113,73 @@ export default function AppUpdatesTab() {
   };
 
   const handleUpgradeDev = async (manager: string, name: string) => {
-    const key = `${manager}:${name}`;
-    setUpgradingIds((prev) => new Set(prev).add(key));
+    setError(null);
     try {
-      const res = await invoke<UpgradeActionResult>("upgrade_dev_package", {
-        manager,
-        name,
-      });
-      setDevResults((prev) => ({ ...prev, [key]: res }));
+      await invoke<string>("upgrade_dev_package", { manager, name });
     } catch (err) {
-      setDevResults((prev) => ({
-        ...prev,
-        [key]: { id: name, success: false, message: String(err) },
-      }));
-    } finally {
-      setUpgradingIds((prev) => {
-        const next = new Set(prev);
-        next.delete(key);
-        return next;
-      });
+      setError(`No se pudo encolar ${name}: ${String(err)}`);
     }
+  };
+
+  const renderJobControl = (
+    job: JobItem | undefined,
+    onStart: () => void,
+    compact = false,
+  ) => {
+    if (job && (job.status === "queued" || job.status === "running")) {
+      return (
+        <div className="inline-flex items-center gap-2">
+          <span
+            className="inline-flex items-center gap-1 text-xs font-medium"
+            style={{ color: "var(--accent)" }}
+          >
+            <Loader2 size={12} className="animate-spin" />
+            {job.status === "queued" ? "En cola" : "Instalando..."}
+          </span>
+          <button
+            type="button"
+            onClick={() => void cancelJob(job.id)}
+            className="btn btn-ghost text-xs px-2 py-1"
+            style={{ color: "var(--danger)" }}
+            title="Cancelar"
+          >
+            <X size={12} />
+            <span>Cancelar</span>
+          </button>
+        </div>
+      );
+    }
+    if (job && job.status === "completed") {
+      return (
+        <span className="text-xs font-medium" style={{ color: "var(--success)" }}>
+          OK
+        </span>
+      );
+    }
+    return (
+      <div className="inline-flex items-center gap-2">
+        {job && (job.status === "failed" || job.status === "cancelled") && (
+          <span
+            className="text-xs"
+            style={{
+              color:
+                job.status === "failed" ? "var(--danger)" : "var(--warning)",
+            }}
+            title={job.error ?? job.detail}
+          >
+            {job.status === "failed" ? "Error" : "Cancelado"}
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={onStart}
+          className={`btn btn-secondary text-xs ${compact ? "px-2 py-1" : "px-2.5 py-1"}`}
+        >
+          <Download size={13} />
+          <span>{job ? "Reintentar" : "Actualizar"}</span>
+        </button>
+      </div>
+    );
   };
 
   return (
@@ -147,7 +202,7 @@ export default function AppUpdatesTab() {
               Actualizaciones de aplicaciones (WinGet)
             </h2>
             <p className="text-xs opacity-70">
-              Consulta bajo demanda sin procesos residentes en segundo plano.
+              Las instalaciones continúan en segundo plano aunque cambies de pestaña o minimices a la bandeja.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -170,7 +225,6 @@ export default function AppUpdatesTab() {
               <button
                 type="button"
                 onClick={handleUpgradeAllWinget}
-                disabled={upgradingIds.size > 0}
                 className="btn btn-secondary text-sm"
               >
                 <Download size={15} />
@@ -229,41 +283,22 @@ export default function AppUpdatesTab() {
               </thead>
               <tbody>
                 {wingetResult.items.map((item) => {
-                  const busy = upgradingIds.has(item.id);
-                  const res = results[item.id];
+                  const job = latestJobByTarget.get(item.id);
                   return (
                     <tr key={item.id}>
                       <td className="font-medium">{item.name}</td>
                       <td className="font-mono text-xs opacity-75">{item.id}</td>
                       <td>{item.current_version}</td>
-                      <td className="font-semibold" style={{ color: "var(--accent)" }}>
+                      <td
+                        className="font-semibold"
+                        style={{ color: "var(--accent)" }}
+                      >
                         {item.available_version}
                       </td>
                       <td className="text-xs opacity-75">{item.source}</td>
                       <td className="text-right">
-                        {res ? (
-                          <span
-                            className="text-xs font-medium"
-                            style={{
-                              color: res.success ? "var(--success)" : "var(--danger)",
-                            }}
-                          >
-                            {res.success ? "OK" : res.message}
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handleUpgradeOne(item.id)}
-                            disabled={busy}
-                            className="btn btn-secondary text-xs px-2.5 py-1"
-                          >
-                            {busy ? (
-                              <Loader2 size={13} className="animate-spin" />
-                            ) : (
-                              <Download size={13} />
-                            )}
-                            <span>{busy ? "Actualizando..." : "Actualizar"}</span>
-                          </button>
+                        {renderJobControl(job, () =>
+                          handleUpgradeOne(item.id, item.name),
                         )}
                       </td>
                     </tr>
@@ -335,7 +370,11 @@ export default function AppUpdatesTab() {
             </div>
 
             {Object.entries(devUpdates).map(([mgr, pkgs]) => (
-              <div key={mgr} className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
+              <div
+                key={mgr}
+                className="pt-2 border-t space-y-2"
+                style={{ borderColor: "var(--border)" }}
+              >
                 <div className="text-xs font-semibold uppercase opacity-75">
                   {mgr} — {pkgs.length} desactualizados
                 </div>
@@ -345,8 +384,7 @@ export default function AppUpdatesTab() {
                   <div className="space-y-1.5">
                     {pkgs.map((pkg) => {
                       const key = `${mgr}:${pkg.name}`;
-                      const busy = upgradingIds.has(key);
-                      const res = devResults[key];
+                      const job = latestJobByTarget.get(key);
                       return (
                         <div
                           key={key}
@@ -359,23 +397,10 @@ export default function AppUpdatesTab() {
                               {pkg.current_version} → {pkg.available_version}
                             </span>
                           </div>
-                          {res ? (
-                            <span
-                              style={{
-                                color: res.success ? "var(--success)" : "var(--danger)",
-                              }}
-                            >
-                              {res.success ? "OK" : res.message}
-                            </span>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => handleUpgradeDev(mgr, pkg.name)}
-                              disabled={busy}
-                              className="btn btn-secondary text-xs px-2 py-1"
-                            >
-                              {busy ? "Actualizando..." : "Actualizar"}
-                            </button>
+                          {renderJobControl(
+                            job,
+                            () => handleUpgradeDev(mgr, pkg.name),
+                            true,
                           )}
                         </div>
                       );

@@ -6,11 +6,13 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Pin,
   Play,
   RefreshCw,
   Search,
   Shield,
   SlidersHorizontal,
+  Sparkles,
   X,
 } from "lucide-react";
 import { AppConfig, HooksStatus, LauncherAppItem } from "../types/ipc";
@@ -27,9 +29,30 @@ const ICON_GRADIENTS = [
   "linear-gradient(135deg, #10b981 0%, #059669 100%)",
   "linear-gradient(135deg, #f59e0b 0%, #d97706 100%)",
   "linear-gradient(135deg, #06b6d4 0%, #0891b2 100%)",
-  "linear-gradient(135deg, #f43f5e 0%, #e11d48 100%)",
-  "linear-gradient(135deg, #6366f1 0%, #4f46e5 100%)",
 ];
+
+const FILLER_PATTERNS = [
+  "desinstalador",
+  "uninstall",
+  "ayuda",
+  "help",
+  "manual",
+  "readme",
+  "acerca de",
+  "about",
+  "comprobar actualizaciones",
+  "actualización de software",
+  "actualizacion de software",
+  "window spy",
+  "character map",
+  "release notes",
+  "ahk2exe",
+];
+
+function isFillerApp(name: string): boolean {
+  const low = name.toLowerCase();
+  return FILLER_PATTERNS.some((p) => low.includes(p));
+}
 
 function getGradientForName(name: string): string {
   let hash = 0;
@@ -50,6 +73,15 @@ function getInitials(name: string): string {
   return (parts[0][0] + parts[1][0]).toUpperCase();
 }
 
+const CATEGORIES = [
+  "Todas",
+  "Fijadas",
+  "Productividad",
+  "Navegadores",
+  "Sistema",
+  "Utilidades",
+] as const;
+
 export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
   const [apps, setApps] = useState<LauncherAppItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,7 +91,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     fn_remap_enabled: config.fn_remap_enabled,
   });
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState("Todas");
+  const [category, setCategory] = useState<string>("Todas");
   const [page, setPage] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
@@ -72,8 +104,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
 
   const cols = Math.max(3, Math.min(10, config.launcher_columns || 6));
   const rows = Math.max(2, Math.min(6, config.launcher_rows || 4));
-  const iconSize = Math.max(44, Math.min(96, config.launcher_icon_size || 64));
+  const iconSize = Math.max(44, Math.min(80, config.launcher_icon_size || 52));
   const perPage = cols * rows;
+  const acrylicOn = config.launchpad_acrylic ?? true;
+  const showFiller = config.show_filler_apps ?? false;
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
@@ -86,6 +120,9 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     async (refresh = false) => {
       setLoading(true);
       try {
+        if (refresh) {
+          await invoke("invalidate_launcher_cache");
+        }
         const [appList, hookStatus] = await Promise.all([
           invoke<LauncherAppItem[]>("list_launcher_apps", { refresh }),
           invoke<HooksStatus>("get_hooks_status"),
@@ -119,24 +156,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     () => new Set(config.hidden_apps ?? []),
     [config.hidden_apps],
   );
-
-  const categories = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const app of apps) {
-      const isHidden =
-        app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name);
-      if (!showHidden && isHidden) continue;
-      counts.set(
-        app.target_category,
-        (counts.get(app.target_category) ?? 0) + 1,
-      );
-    }
-    const top = Array.from(counts.entries())
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 6)
-      .map(([c]) => c);
-    return ["Todas", ...top];
-  }, [apps, hiddenSet, showHidden]);
+  const pinnedSet = useMemo(
+    () => new Set(config.pinned_apps ?? []),
+    [config.pinned_apps],
+  );
 
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -144,7 +167,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       const isHidden =
         app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name);
       if (!showHidden && isHidden) return false;
-      if (category !== "Todas" && app.target_category !== category) {
+      if (!showFiller && !q && isFillerApp(app.name)) return false;
+      if (category === "Fijadas") {
+        if (!pinnedSet.has(app.lnk_path)) return false;
+      } else if (category !== "Todas" && app.target_category !== category) {
         return false;
       }
       if (!q) return true;
@@ -153,14 +179,14 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         app.target_category.toLowerCase().includes(q)
       );
     });
-  }, [apps, hiddenSet, query, showHidden, category]);
+  }, [apps, hiddenSet, pinnedSet, query, showHidden, showFiller, category]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApps.length / perPage));
   const safePage = Math.min(page, totalPages - 1);
 
   useEffect(() => {
     setPage(0);
-  }, [query, cols, rows, showHidden, category]);
+  }, [query, cols, rows, showHidden, showFiller, category]);
 
   const pageApps = useMemo(() => {
     const start = safePage * perPage;
@@ -180,6 +206,16 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       );
     } catch (err) {
       notify(`No se pudo cambiar el hook: ${String(err)}`);
+    }
+  };
+
+  const handleToggleAcrylic = async () => {
+    const next = !acrylicOn;
+    onUpdateConfig({ launchpad_acrylic: next });
+    try {
+      await invoke("set_launchpad_vibrancy", { acrylic: next });
+    } catch {
+      // Silencioso
     }
   };
 
@@ -205,6 +241,19 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     }
   };
 
+  const handleTogglePin = (app: LauncherAppItem) => {
+    setCtxMenu(null);
+    const current = new Set(config.pinned_apps ?? []);
+    if (current.has(app.lnk_path)) {
+      current.delete(app.lnk_path);
+      notify(`${app.name} desfijado`);
+    } else {
+      current.add(app.lnk_path);
+      notify(`${app.name} fijado en Favoritas`);
+    }
+    onUpdateConfig({ pinned_apps: Array.from(current) });
+  };
+
   const handleToggleHide = (app: LauncherAppItem) => {
     setCtxMenu(null);
     const current = new Set(config.hidden_apps ?? []);
@@ -224,7 +273,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     e.preventDefault();
     e.stopPropagation();
     const x = Math.min(e.clientX, window.innerWidth - 220);
-    const y = Math.min(e.clientY, window.innerHeight - 150);
+    const y = Math.min(e.clientY, window.innerHeight - 170);
     setCtxMenu({ x, y, app });
   };
 
@@ -246,7 +295,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Launchpad</h1>
           <p className="text-sm opacity-70">
-            {filteredApps.length} aplicaciones indexadas
+            {filteredApps.length} aplicaciones visibles
             {hiddenCount > 0 ? ` · ${hiddenCount} ocultas` : ""}
           </p>
         </div>
@@ -308,7 +357,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                 : "var(--bg-card)",
               borderColor: "var(--border)",
             }}
-            title="Ajustes de cuadrícula"
+            title="Ajustes de cuadrícula y apariencia"
           >
             <SlidersHorizontal size={18} />
           </button>
@@ -331,7 +380,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       {/* Panel de ajustes */}
       {showSettings && (
         <div
-          className="shrink-0 mb-4 p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-4 gap-4 text-sm"
+          className="shrink-0 mb-4 p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-5 gap-4 text-xs"
           style={{
             backgroundColor: "var(--bg-card)",
             borderColor: "var(--border)",
@@ -362,11 +411,11 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="opacity-75">Tamaño de icono: {iconSize} px</span>
+            <span className="opacity-75">Tamaño icono: {iconSize} px</span>
             <input
               type="range"
               min={44}
-              max={96}
+              max={80}
               step={4}
               value={iconSize}
               onChange={(e) =>
@@ -374,29 +423,42 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               }
             />
           </label>
-          <div className="flex items-center justify-between md:justify-end">
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={acrylicOn}
+              onChange={handleToggleAcrylic}
+            />
+            <Sparkles size={14} />
+            <span>Acrílico Win11</span>
+          </label>
+          <div className="flex flex-col gap-1.5">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={showFiller}
+                onChange={(e) =>
+                  onUpdateConfig({ show_filler_apps: e.target.checked })
+                }
+              />
+              <span>Mostrar utilidades y desinstaladores</span>
+            </label>
             <button
               type="button"
               onClick={() => setShowHidden((v) => !v)}
-              className="flex items-center gap-2 px-3 py-1.5 rounded-lg border cursor-pointer"
-              style={{
-                borderColor: "var(--border)",
-                backgroundColor: showHidden
-                  ? "rgba(59, 130, 246, 0.14)"
-                  : "transparent",
-              }}
+              className="flex items-center gap-1.5 opacity-80 hover:opacity-100 cursor-pointer text-left"
             >
-              {showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
-              <span>{showHidden ? "Mostrando ocultas" : "Ver ocultas"}</span>
+              {showHidden ? <Eye size={13} /> : <EyeOff size={13} />}
+              <span>{showHidden ? "Ocultar escondidas" : "Ver apps ocultas"}</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Buscador + Categorías */}
-      <div className="shrink-0 flex flex-col items-center gap-3 mb-4">
+      {/* Buscador + Categorías minimalistas */}
+      <div className="shrink-0 flex flex-col items-center gap-2.5 mb-3">
         <div
-          className="relative w-full max-w-md flex items-center px-3.5 py-2 rounded-2xl border"
+          className="relative w-full max-w-md flex items-center px-3.5 py-2 rounded-xl border"
           style={{
             backgroundColor: "var(--bg-card)",
             borderColor: "var(--border)",
@@ -421,29 +483,36 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           )}
         </div>
 
-        <div className="flex flex-wrap justify-center gap-1.5">
-          {categories.map((cat) => {
+        <div
+          className="flex flex-wrap justify-center gap-1 border-b w-full max-w-3xl pb-1"
+          style={{ borderColor: "var(--border)" }}
+        >
+          {CATEGORIES.map((cat) => {
             const active = cat === category;
             return (
               <button
                 key={cat}
                 type="button"
                 onClick={() => setCategory(cat)}
-                className="px-3 py-1 rounded-full text-xs font-medium border transition-colors cursor-pointer"
+                className="relative px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer rounded-lg"
                 style={{
-                  backgroundColor: active ? "var(--accent)" : "var(--bg-card)",
-                  borderColor: active ? "var(--accent)" : "var(--border)",
-                  color: active ? "#ffffff" : "var(--text-secondary)",
+                  color: active ? "var(--accent)" : "var(--text-secondary)",
                 }}
               >
                 {cat}
+                {active && (
+                  <span
+                    className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full"
+                    style={{ background: "var(--accent)" }}
+                  />
+                )}
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Cuadrícula paginable con scroll seguro (sin solapamientos) */}
+      {/* Cuadrícula */}
       <div className="relative flex-1 min-h-0 flex items-stretch gap-2">
         {totalPages > 1 && (
           <div className="shrink-0 flex items-center">
@@ -463,18 +532,18 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto py-2 px-2">
+        <div className="flex-1 min-h-0 overflow-y-auto py-1.5 px-2">
           {loading ? (
             <div className="h-full flex items-center justify-center text-sm opacity-70">
-              Indexando aplicaciones e iconos...
+              Indexando aplicaciones e iconos limpios...
             </div>
           ) : pageApps.length === 0 ? (
             <div className="h-full flex items-center justify-center text-sm opacity-70">
-              No se encontraron aplicaciones que coincidan con tu búsqueda.
+              No se encontraron aplicaciones para esta vista.
             </div>
           ) : (
             <div
-              className="grid gap-y-4 gap-x-4 w-full max-w-5xl mx-auto"
+              className="grid gap-y-2.5 gap-x-3 w-full max-w-5xl mx-auto"
               style={{
                 gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
               }}
@@ -484,30 +553,44 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                   app.hidden ||
                   hiddenSet.has(app.lnk_path) ||
                   hiddenSet.has(app.name);
+                const isPinned = pinnedSet.has(app.lnk_path);
                 return (
-                  <button
+                  <div
                     key={app.lnk_path}
-                    type="button"
                     onClick={() => handleLaunch(app, false)}
                     onContextMenu={(e) => handleContextMenu(e, app)}
-                    className="group flex flex-col items-center gap-2 p-2 rounded-2xl transition-transform hover:scale-105 cursor-pointer"
+                    className="group relative flex flex-col items-center gap-1.5 p-2 rounded-2xl transition-transform hover:scale-105 cursor-pointer"
                     style={{ opacity: isHidden ? 0.45 : 1 }}
-                    title={`${app.name}\nCategoría: ${app.target_category}\nClic derecho para más opciones`}
+                    title={app.name}
                   >
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTogglePin(app);
+                      }}
+                      className={`absolute top-1.5 right-1.5 p-1 rounded-md transition-opacity cursor-pointer ${
+                        isPinned
+                          ? "opacity-90 text-blue-500"
+                          : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
+                      }`}
+                      title={isPinned ? "Desfijar" : "Fijar"}
+                    >
+                      <Pin size={12} />
+                    </button>
+
                     {app.icon_data_url ? (
                       <div
-                        className="rounded-2xl flex items-center justify-center shadow-md p-2"
+                        className="rounded-2xl flex items-center justify-center"
                         style={{
                           width: `${iconSize}px`,
                           height: `${iconSize}px`,
-                          backgroundColor: "var(--bg-card)",
-                          border: "1px solid var(--border)",
                         }}
                       >
                         <img
                           src={app.icon_data_url}
                           alt={app.name}
-                          className="w-full h-full object-contain pointer-events-none"
+                          className="w-full h-full object-contain pointer-events-none drop-shadow"
                           draggable={false}
                         />
                       </div>
@@ -527,7 +610,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                     <span className="text-xs font-medium text-center leading-tight line-clamp-2 w-full">
                       {app.name}
                     </span>
-                  </button>
+                  </div>
                 );
               })}
             </div>
@@ -554,7 +637,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       </div>
 
       {/* Puntos de paginación + nota Ctrl+Esc */}
-      <div className="shrink-0 flex flex-col items-center gap-2 pt-3">
+      <div className="shrink-0 flex flex-col items-center gap-1.5 pt-2">
         {totalPages > 1 && (
           <div className="flex items-center gap-2">
             {Array.from({ length: totalPages }).map((_, idx) => (
@@ -562,9 +645,9 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                 key={idx}
                 type="button"
                 onClick={() => setPage(idx)}
-                className="h-2 rounded-full transition-all cursor-pointer"
+                className="h-1.5 rounded-full transition-all cursor-pointer"
                 style={{
-                  width: idx === safePage ? "18px" : "8px",
+                  width: idx === safePage ? "16px" : "6px",
                   backgroundColor:
                     idx === safePage
                       ? "#3b82f6"
@@ -608,6 +691,18 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           >
             <Shield size={14} />
             <span>Abrir como administrador</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleTogglePin(ctxMenu.app)}
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
+          >
+            <Pin size={14} />
+            <span>
+              {pinnedSet.has(ctxMenu.app.lnk_path)
+                ? "Desfijar de Favoritas"
+                : "Fijar en Favoritas"}
+            </span>
           </button>
           <button
             type="button"

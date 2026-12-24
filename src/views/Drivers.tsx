@@ -12,24 +12,13 @@ import {
   RotateCcw,
   Search,
   ShieldCheck,
+  X,
 } from "lucide-react";
-import {
-  DriverBackupResult,
-  DriverInstallResult,
-  DriverItem,
-  DriverRestoreResult,
-  DriverUpdateItem,
-} from "../types/ipc";
-
-function formatBytes(bytes: number): string {
-  if (!bytes || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  const idx = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
-  const val = bytes / Math.pow(1024, idx);
-  return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
-}
+import { DriverItem, DriverUpdateItem, JobItem } from "../types/ipc";
+import { useJobs } from "../context/JobsContext";
 
 export default function Drivers() {
+  const { snapshot, cancelJob } = useJobs();
   const [drivers, setDrivers] = useState<DriverItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
   const [query, setQuery] = useState("");
@@ -37,22 +26,34 @@ export default function Drivers() {
 
   // Backup y restauración
   const [backupDir, setBackupDir] = useState("C:\\PulcroDriverBackup");
-  const [exporting, setExporting] = useState(false);
-  const [backupResult, setBackupResult] = useState<DriverBackupResult | null>(null);
-
   const [restoreDir, setRestoreDir] = useState("C:\\PulcroDriverBackup");
-  const [restoring, setRestoring] = useState(false);
-  const [restoreResult, setRestoreResult] = useState<DriverRestoreResult | null>(null);
 
   // Actualizaciones WUAPI
   const [searchingUpdates, setSearchingUpdates] = useState(false);
   const [updates, setUpdates] = useState<DriverUpdateItem[] | null>(null);
   const [selectedUpdates, setSelectedUpdates] = useState<Set<string>>(new Set());
   const [createRestorePoint, setCreateRestorePoint] = useState(true);
-  const [installingUpdates, setInstallingUpdates] = useState(false);
-  const [installResult, setInstallResult] = useState<DriverInstallResult | null>(null);
 
   const [error, setError] = useState<string | null>(null);
+
+  const latestByKind = useMemo(() => {
+    const map = new Map<string, JobItem>();
+    for (const j of snapshot.jobs) {
+      map.set(j.kind, j);
+    }
+    return map;
+  }, [snapshot.jobs]);
+
+  const exportJob = latestByKind.get("driver_export");
+  const restoreJob = latestByKind.get("driver_restore");
+  const installJob = latestByKind.get("driver_install");
+
+  const isExportActive =
+    exportJob?.status === "queued" || exportJob?.status === "running";
+  const isRestoreActive =
+    restoreJob?.status === "queued" || restoreJob?.status === "running";
+  const isInstallActive =
+    installJob?.status === "queued" || installJob?.status === "running";
 
   const loadDrivers = async () => {
     setLoadingList(true);
@@ -91,41 +92,26 @@ export default function Drivers() {
   }, [drivers, query, selectedClass]);
 
   const handleExport = async () => {
-    setExporting(true);
     setError(null);
-    setBackupResult(null);
     try {
-      const res = await invoke<DriverBackupResult>("export_drivers", {
-        destDir: backupDir,
-      });
-      setBackupResult(res);
+      await invoke<string>("export_drivers", { destDir: backupDir });
     } catch (err) {
       setError(`Error en respaldo: ${String(err)}`);
-    } finally {
-      setExporting(false);
     }
   };
 
   const handleRestore = async () => {
-    setRestoring(true);
     setError(null);
-    setRestoreResult(null);
     try {
-      const res = await invoke<DriverRestoreResult>("restore_drivers", {
-        sourceDir: restoreDir,
-      });
-      setRestoreResult(res);
+      await invoke<string>("restore_drivers", { sourceDir: restoreDir });
     } catch (err) {
       setError(`Error al restaurar: ${String(err)}`);
-    } finally {
-      setRestoring(false);
     }
   };
 
   const handleSearchUpdates = async () => {
     setSearchingUpdates(true);
     setError(null);
-    setInstallResult(null);
     try {
       const list = await invoke<DriverUpdateItem[]>("search_driver_updates");
       setUpdates(list);
@@ -139,19 +125,14 @@ export default function Drivers() {
 
   const handleInstallUpdates = async () => {
     if (selectedUpdates.size === 0) return;
-    setInstallingUpdates(true);
     setError(null);
-    setInstallResult(null);
     try {
-      const res = await invoke<DriverInstallResult>("install_driver_updates", {
+      await invoke<string>("install_driver_updates", {
         updateIds: Array.from(selectedUpdates),
         createRestorePoint,
       });
-      setInstallResult(res);
     } catch (err) {
       setError(`Error instalando controladores: ${String(err)}`);
-    } finally {
-      setInstallingUpdates(false);
     }
   };
 
@@ -209,35 +190,52 @@ export default function Drivers() {
               className="input flex-1 text-sm"
               placeholder="C:\PulcroDriverBackup"
             />
-            <button
-              type="button"
-              onClick={handleExport}
-              disabled={exporting}
-              className="btn btn-primary text-sm shrink-0"
-            >
-              {exporting ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Archive size={14} />
-              )}
-              <span>{exporting ? "Exportando..." : "Exportar"}</span>
-            </button>
-          </div>
-          {backupResult && (
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
-              <span style={{ color: "var(--success)" }}>
-                {backupResult.message} ({formatBytes(backupResult.total_bytes)})
-              </span>
+            {isExportActive && exportJob ? (
               <button
                 type="button"
-                onClick={() =>
-                  invoke("open_driver_folder", { path: backupResult.dest_dir })
-                }
-                className="btn btn-ghost text-xs px-2 py-1"
+                onClick={() => void cancelJob(exportJob.id)}
+                className="btn btn-danger text-sm shrink-0"
               >
-                <FolderOpen size={13} />
-                <span>Abrir carpeta</span>
+                <X size={14} />
+                <span>Cancelar</span>
               </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleExport}
+                className="btn btn-primary text-sm shrink-0"
+              >
+                <Archive size={14} />
+                <span>Exportar</span>
+              </button>
+            )}
+          </div>
+          {exportJob && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
+              <span
+                style={{
+                  color:
+                    exportJob.status === "completed"
+                      ? "var(--success)"
+                      : exportJob.status === "failed"
+                        ? "var(--danger)"
+                        : "var(--accent)",
+                }}
+              >
+                {exportJob.error ?? exportJob.detail}
+              </span>
+              {exportJob.status === "completed" && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    invoke("open_driver_folder", { path: exportJob.target })
+                  }
+                  className="btn btn-ghost text-xs px-2 py-1"
+                >
+                  <FolderOpen size={13} />
+                  <span>Abrir carpeta</span>
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -255,30 +253,38 @@ export default function Drivers() {
               className="input flex-1 text-sm"
               placeholder="C:\PulcroDriverBackup"
             />
-            <button
-              type="button"
-              onClick={handleRestore}
-              disabled={restoring}
-              className="btn btn-secondary text-sm shrink-0"
-            >
-              {restoring ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
+            {isRestoreActive && restoreJob ? (
+              <button
+                type="button"
+                onClick={() => void cancelJob(restoreJob.id)}
+                className="btn btn-danger text-sm shrink-0"
+              >
+                <X size={14} />
+                <span>Cancelar</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleRestore}
+                className="btn btn-secondary text-sm shrink-0"
+              >
                 <RotateCcw size={14} />
-              )}
-              <span>{restoring ? "Restaurando..." : "Restaurar"}</span>
-            </button>
+                <span>Restaurar</span>
+              </button>
+            )}
           </div>
-          {restoreResult && (
+          {restoreJob && (
             <div
               className="text-xs pt-1"
               style={{
-                color: restoreResult.reboot_required
+                color: restoreJob.requires_reboot
                   ? "var(--warning)"
-                  : "var(--success)",
+                  : restoreJob.status === "failed"
+                    ? "var(--danger)"
+                    : "var(--success)",
               }}
             >
-              {restoreResult.message}
+              {restoreJob.error ?? restoreJob.detail}
             </div>
           )}
         </div>
@@ -293,7 +299,7 @@ export default function Drivers() {
               <span>Actualizaciones firmadas (Windows Update API)</span>
             </h2>
             <p className="text-xs opacity-70">
-              Filtra automáticamente versiones beta/preview. Solo fuentes oficiales de Microsoft.
+              Filtra automáticamente versiones beta/preview. Continúa en segundo plano si cambias de pestaña.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -312,24 +318,28 @@ export default function Drivers() {
                 {searchingUpdates ? "Buscando..." : "Buscar actualizaciones"}
               </span>
             </button>
-            {updates && updates.length > 0 && (
+            {isInstallActive && installJob ? (
               <button
                 type="button"
-                onClick={handleInstallUpdates}
-                disabled={installingUpdates || selectedUpdates.size === 0}
-                className="btn btn-primary text-sm"
+                onClick={() => void cancelJob(installJob.id)}
+                className="btn btn-danger text-sm"
               >
-                {installingUpdates ? (
-                  <Loader2 size={14} className="animate-spin" />
-                ) : (
-                  <Download size={14} />
-                )}
-                <span>
-                  {installingUpdates
-                    ? "Instalando..."
-                    : `Instalar (${selectedUpdates.size})`}
-                </span>
+                <X size={14} />
+                <span>Cancelar instalación</span>
               </button>
+            ) : (
+              updates &&
+              updates.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleInstallUpdates}
+                  disabled={selectedUpdates.size === 0}
+                  className="btn btn-primary text-sm"
+                >
+                  <Download size={14} />
+                  <span>Instalar ({selectedUpdates.size})</span>
+                </button>
+              )
             )}
           </div>
         </div>
@@ -345,25 +355,24 @@ export default function Drivers() {
           </span>
         </label>
 
-        {installResult && (
+        {installJob && (
           <div
             className="p-3 rounded-xl border text-xs flex items-center gap-2"
             style={{
-              borderColor: installResult.reboot_required
-                ? "var(--warning)"
-                : "var(--success)",
+              borderColor:
+                installJob.status === "failed"
+                  ? "var(--danger)"
+                  : installJob.requires_reboot
+                    ? "var(--warning)"
+                    : "var(--accent)",
             }}
           >
-            <CheckCircle2 size={15} />
-            <span>
-              {installResult.message}
-              {installResult.restore_point_created
-                ? " · Punto de restauración creado."
-                : ""}
-              {installResult.reboot_required
-                ? " · Se requiere reiniciar Windows."
-                : ""}
-            </span>
+            {isInstallActive ? (
+              <Loader2 size={15} className="animate-spin" />
+            ) : (
+              <CheckCircle2 size={15} />
+            )}
+            <span>{installJob.error ?? installJob.detail}</span>
           </div>
         )}
 

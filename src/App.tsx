@@ -3,6 +3,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { AppConfig, ThemeMode, ViewId } from "./types/ipc";
+import { JobsProvider } from "./context/JobsContext";
+import JobsDrawer from "./components/JobsDrawer";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./views/Dashboard";
 import Performance from "./views/Performance";
@@ -15,6 +17,7 @@ import Drivers from "./views/Drivers";
 import Launcher from "./views/Launcher";
 import LaunchpadOverlay from "./views/LaunchpadOverlay";
 import Keyboard from "./views/Keyboard";
+import Desktop from "./views/Desktop";
 import Settings from "./views/Settings";
 import About from "./views/About";
 
@@ -24,8 +27,11 @@ const DEFAULT_CONFIG: AppConfig = {
   fn_remap_enabled: false,
   launcher_columns: 6,
   launcher_rows: 4,
-  launcher_icon_size: 64,
+  launcher_icon_size: 52,
   hidden_apps: [],
+  pinned_apps: [],
+  launchpad_acrylic: true,
+  show_filler_apps: false,
   keyboard_mappings: [],
 };
 
@@ -60,7 +66,14 @@ export default function App() {
     if (windowLabel === "launchpad") {
       document.documentElement.style.background = "transparent";
       document.body.style.background = "transparent";
-      return;
+      const unlistenCfg = listen("launchpad-opened", () => {
+        invoke<AppConfig>("get_config")
+          .then((cfg) => setConfig(cfg))
+          .catch(() => {});
+      });
+      return () => {
+        unlistenCfg.then((u) => u());
+      };
     }
 
     invoke<boolean>("check_is_admin")
@@ -92,10 +105,6 @@ export default function App() {
     }
   }, [config.theme]);
 
-  if (windowLabel === "launchpad") {
-    return <LaunchpadOverlay config={config} />;
-  }
-
   const handleUpdateConfig = async (patch: Partial<AppConfig>) => {
     const next = { ...config, ...patch };
     setConfig(next);
@@ -105,6 +114,12 @@ export default function App() {
       // Silencioso en modo navegador sin backend
     }
   };
+
+  if (windowLabel === "launchpad") {
+    return (
+      <LaunchpadOverlay config={config} onUpdateConfig={handleUpdateConfig} />
+    );
+  }
 
   const renderView = () => {
     switch (activeView) {
@@ -132,6 +147,8 @@ export default function App() {
         return (
           <Keyboard config={config} onUpdateConfig={handleUpdateConfig} />
         );
+      case "desktop":
+        return <Desktop />;
       case "settings":
         return (
           <Settings
@@ -146,9 +163,12 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell">
-      <Sidebar activeView={activeView} onSelect={setActiveView} />
-      <main className="app-content">{renderView()}</main>
-    </div>
+    <JobsProvider onNavigate={setActiveView}>
+      <div className="app-shell">
+        <Sidebar activeView={activeView} onSelect={setActiveView} />
+        <main className="app-content">{renderView()}</main>
+        <JobsDrawer />
+      </div>
+    </JobsProvider>
   );
 }

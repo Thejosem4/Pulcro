@@ -1,7 +1,9 @@
 pub mod apps;
 pub mod cleaner;
+pub mod desktop;
 pub mod drivers;
 pub mod hooks;
+pub mod jobs;
 pub mod privacy;
 pub mod processes;
 pub mod startup;

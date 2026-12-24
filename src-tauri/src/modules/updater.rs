@@ -1,6 +1,9 @@
+use crate::modules::jobs::JobTask;
+use crate::state::AppState;
 use serde::{Deserialize, Serialize};
 use std::os::windows::process::CommandExt;
 use std::process::Command;
+use tauri::{AppHandle, State};
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -218,41 +221,28 @@ pub async fn check_winget_updates(
 }
 
 #[tauri::command]
-pub async fn upgrade_winget_package(id: String) -> Result<UpgradeActionResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let trimmed = id.trim().to_string();
-        if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
-            return Err("ID de paquete inválido".into());
-        }
-        let args = [
-            "upgrade",
-            "--id",
-            &trimmed,
-            "--exact",
-            "--silent",
-            "--accept-package-agreements",
-            "--accept-source-agreements",
-        ];
-        let (code, stdout, stderr) = run_hidden_capture("winget", &args)?;
-        let success = code == 0;
-        let msg = if success {
-            "Actualizado correctamente".into()
-        } else {
-            let detail = if !stderr.trim().is_empty() {
-                stderr.trim().to_string()
-            } else {
-                stdout.lines().last().unwrap_or("Error al actualizar").trim().to_string()
-            };
-            format!("Error ({code}): {detail}")
-        };
-        Ok(UpgradeActionResult {
-            id: trimmed,
-            success,
-            message: msg,
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+pub fn upgrade_winget_package(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    name: Option<String>,
+) -> Result<String, String> {
+    let trimmed = id.trim().to_string();
+    if trimmed.is_empty() || trimmed.contains(char::is_whitespace) {
+        return Err("ID de paquete inválido".into());
+    }
+    let title = name.unwrap_or_else(|| trimmed.clone());
+    let job_id = state.jobs.enqueue_installer(
+        &app,
+        "winget_upgrade",
+        format!("Actualizar {title}"),
+        trimmed.clone(),
+        move |jid| JobTask::WingetUpgrade {
+            job_id: jid,
+            package_id: trimmed,
+        },
+    );
+    Ok(job_id)
 }
 
 #[tauri::command]
@@ -395,42 +385,27 @@ pub async fn scan_dev_updates(manager: String) -> Result<Vec<DevPackageUpdate>, 
 }
 
 #[tauri::command]
-pub async fn upgrade_dev_package(
+pub fn upgrade_dev_package(
+    app: AppHandle,
+    state: State<'_, AppState>,
     manager: String,
     name: String,
-) -> Result<UpgradeActionResult, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let pkg = name.trim().to_string();
-        if pkg.is_empty() || pkg.contains(char::is_whitespace) {
-            return Err("Nombre de paquete inválido".into());
-        }
-        let (code, stdout, stderr) = match manager.as_str() {
-            "pip" => run_hidden_capture("pip", &["install", "--upgrade", &pkg])?,
-            "npm" => {
-                let spec = format!("{pkg}@latest");
-                run_hidden_capture("npm.cmd", &["install", "-g", &spec])?
-            }
-            "scoop" => run_hidden_capture("scoop.cmd", &["update", &pkg])?,
-            "choco" => run_hidden_capture("choco.exe", &["upgrade", &pkg, "-y"])?,
-            _ => return Err("Gestor no soportado".into()),
-        };
-        let success = code == 0;
-        let msg = if success {
-            "Actualizado correctamente".into()
-        } else {
-            let detail = if !stderr.trim().is_empty() {
-                stderr.trim().to_string()
-            } else {
-                stdout.lines().last().unwrap_or("Error").trim().to_string()
-            };
-            format!("Error ({code}): {detail}")
-        };
-        Ok(UpgradeActionResult {
-            id: pkg,
-            success,
-            message: msg,
-        })
-    })
-    .await
-    .map_err(|e| e.to_string())?
+) -> Result<String, String> {
+    let pkg = name.trim().to_string();
+    if pkg.is_empty() || pkg.contains(char::is_whitespace) {
+        return Err("Nombre de paquete inválido".into());
+    }
+    let mgr = manager.clone();
+    let job_id = state.jobs.enqueue_installer(
+        &app,
+        "dev_upgrade",
+        format!("Actualizar {pkg} ({mgr})"),
+        format!("{mgr}:{pkg}"),
+        move |jid| JobTask::DevUpgrade {
+            job_id: jid,
+            manager: mgr,
+            package_name: pkg,
+        },
+    );
+    Ok(job_id)
 }

@@ -338,6 +338,7 @@ pub fn uninstall_app(
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("No se pudo lanzar el desinstalador: {}", e))?;
+        crate::modules::hooks::invalidate_cache_internal();
         Ok(())
     }
 }

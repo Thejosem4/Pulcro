@@ -10,6 +10,7 @@ import {
   LayoutGrid,
   Keyboard,
   HardDrive,
+  Monitor,
   Settings,
   Info,
   Sparkles,
@@ -58,6 +59,7 @@ const SECTIONS: NavSection[] = [
     items: [
       { id: "launcher", label: "Lanzador", icon: LayoutGrid },
       { id: "keyboard", label: "Teclado", icon: Keyboard },
+      { id: "desktop", label: "Escritorio", icon: Monitor },
     ],
   },
 ];

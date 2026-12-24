@@ -13,13 +13,16 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, State};
 use walkdir::WalkDir;
-use windows::core::PCWSTR;
+use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{LPARAM, LRESULT, S_FALSE, S_OK, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
 };
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
+use windows::Win32::System::Com::{
+    CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
+    COINIT_APARTMENTTHREADED, STGM_READ,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -29,12 +32,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     VK_VOLUME_MUTE, VK_VOLUME_UP,
 };
 use windows::Win32::UI::Shell::{
-    SHGetFileInfoW, ShellExecuteW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON,
+    IShellLinkW, SHGetFileInfoW, ShellExecuteW, ShellLink, SHFILEINFOW, SHGFI_ICON,
+    SHGFI_LARGEICON, SLGP_RAWPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DestroyIcon, DispatchMessageW, GetIconInfo, GetMessageW, SetWindowsHookExW,
-    TranslateMessage, UnhookWindowsHookEx, ICONINFO, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG,
-    SW_SHOWNORMAL, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    CallNextHookEx, DestroyIcon, DispatchMessageW, GetIconInfo, GetMessageW, PrivateExtractIconsW,
+    SetWindowsHookExW, TranslateMessage, UnhookWindowsHookEx, HICON, ICONINFO, KBDLLHOOKSTRUCT,
+    LLKHF_INJECTED, MSG, SW_SHOWNORMAL, WH_KEYBOARD_LL, WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN,
+    WM_SYSKEYUP,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -67,6 +72,22 @@ static LAST_HIDE_MS: AtomicU64 = AtomicU64::new(0);
 pub fn note_launchpad_hidden() {
     let now = unsafe { GetTickCount64() };
     LAST_HIDE_MS.store(now, Ordering::Relaxed);
+}
+
+pub fn invalidate_cache_internal() {
+    if let Some(cache) = APPS_CACHE.get() {
+        if let Ok(mut guard) = cache.lock() {
+            *guard = None;
+        }
+    }
+}
+
+pub fn apply_launchpad_vibrancy_internal(win: &tauri::WebviewWindow, acrylic: bool) {
+    if acrylic {
+        let _ = window_vibrancy::apply_acrylic(win, Some((18, 22, 32, 175)));
+    } else {
+        let _ = window_vibrancy::clear_acrylic(win);
+    }
 }
 
 // Mapeo predeterminado F1..F12 sincronizado con AppConfig::default()
@@ -330,6 +351,11 @@ fn toggle_launchpad_window(app: &AppHandle) {
         if is_visible && is_focused {
             let _ = win.hide();
         } else if !recently_hidden {
+            if let Some(st) = app.try_state::<AppState>() {
+                if let Ok(cfg) = st.config.lock() {
+                    apply_launchpad_vibrancy_internal(&win, cfg.launchpad_acrylic);
+                }
+            }
             center_on_active_monitor(app, &win);
             let _ = win.show();
             let _ = win.set_focus();
@@ -397,7 +423,7 @@ pub fn start_keyboard_hook_thread(
         });
 }
 
-// --- Codificación ligera PNG (bloque DEFLATE sin compresión) + Base64 para iconos ---
+// --- Codificación ligera PNG (zlib comprimido) + Base64 para iconos ---
 
 fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xFFFF_FFFFu32;
@@ -474,109 +500,119 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
-    let path_w: Vec<u16> = format!("{}\0", lnk_path).encode_utf16().collect();
-    unsafe {
-        let mut sfi = SHFILEINFOW::default();
-        let res = SHGetFileInfoW(
-            PCWSTR(path_w.as_ptr()),
-            Default::default(),
-            Some(&mut sfi),
-            std::mem::size_of::<SHFILEINFOW>() as u32,
-            SHGFI_ICON | SHGFI_LARGEICON,
+fn expand_env_vars(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(start) = rest.find('%') {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 1..];
+        if let Some(end) = after.find('%') {
+            let var_name = &after[..end];
+            if let Ok(val) = std::env::var(var_name) {
+                out.push_str(&val);
+            } else {
+                out.push('%');
+                out.push_str(var_name);
+                out.push('%');
+            }
+            rest = &after[end + 1..];
+        } else {
+            out.push('%');
+            rest = after;
+            break;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn wide_buf_to_string(buf: &[u16]) -> String {
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    String::from_utf16_lossy(&buf[..end]).trim().to_string()
+}
+
+unsafe fn hicon_to_png_data_url(hicon: HICON) -> Option<String> {
+    if hicon.is_invalid() {
+        return None;
+    }
+    let mut icon_info = ICONINFO::default();
+    if GetIconInfo(hicon, &mut icon_info).is_err() {
+        return None;
+    }
+
+    let result = (|| {
+        if icon_info.hbmColor.is_invalid() {
+            return None;
+        }
+        let mut bmp = BITMAP::default();
+        if GetObjectW(
+            HGDIOBJ(icon_info.hbmColor.0),
+            std::mem::size_of::<BITMAP>() as i32,
+            Some(&mut bmp as *mut _ as *mut _),
+        ) == 0
+        {
+            return None;
+        }
+
+        let w = bmp.bmWidth;
+        let h = bmp.bmHeight;
+        if w <= 0 || h <= 0 || w > 128 || h > 128 {
+            return None;
+        }
+
+        let hdc = CreateCompatibleDC(None);
+        if hdc.is_invalid() {
+            return None;
+        }
+
+        let mut bmi = BITMAPINFO::default();
+        bmi.bmiHeader = BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        };
+
+        let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+        let lines = GetDIBits(
+            hdc,
+            icon_info.hbmColor,
+            0,
+            h as u32,
+            Some(pixels.as_mut_ptr() as *mut _),
+            &mut bmi,
+            DIB_RGB_COLORS,
         );
-        if res == 0 || sfi.hIcon.is_invalid() {
+        if lines == 0 {
+            let _ = DeleteDC(hdc);
             return None;
         }
 
-        let mut icon_info = ICONINFO::default();
-        let got_info = GetIconInfo(sfi.hIcon, &mut icon_info).is_ok();
-        let _ = DestroyIcon(sfi.hIcon);
-        if !got_info {
-            return None;
+        let mut has_alpha = false;
+        for px in pixels.chunks_exact_mut(4) {
+            px.swap(0, 2); // BGRA -> RGBA
+            if px[3] != 0 {
+                has_alpha = true;
+            }
         }
-
-        let result = (|| {
-            if icon_info.hbmColor.is_invalid() {
-                return None;
-            }
-            let mut bmp = BITMAP::default();
-            if GetObjectW(
-                HGDIOBJ(icon_info.hbmColor.0),
-                std::mem::size_of::<BITMAP>() as i32,
-                Some(&mut bmp as *mut _ as *mut _),
-            ) == 0
-            {
-                return None;
-            }
-
-            let w = bmp.bmWidth;
-            let h = bmp.bmHeight;
-            if w <= 0 || h <= 0 || w > 128 || h > 128 {
-                return None;
-            }
-
-            let hdc = CreateCompatibleDC(None);
-            if hdc.is_invalid() {
-                return None;
-            }
-
-            let mut bmi = BITMAPINFO::default();
-            bmi.bmiHeader = BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h, // top-down
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            };
-
-            let mut pixels = vec![0u8; (w as usize) * (h as usize) * 4];
-            let lines = GetDIBits(
-                hdc,
-                icon_info.hbmColor,
-                0,
-                h as u32,
-                Some(pixels.as_mut_ptr() as *mut _),
-                &mut bmi,
-                DIB_RGB_COLORS,
-            );
-            if lines == 0 {
-                let _ = DeleteDC(hdc);
-                return None;
-            }
-
-            let mut has_alpha = false;
-            for px in pixels.chunks_exact_mut(4) {
-                px.swap(0, 2); // BGRA -> RGBA
-                if px[3] != 0 {
-                    has_alpha = true;
-                }
-            }
-            if !has_alpha {
-                if !icon_info.hbmMask.is_invalid() {
-                    let mut mask_pixels = vec![0u8; (w as usize) * (h as usize) * 4];
-                    let mask_lines = GetDIBits(
-                        hdc,
-                        icon_info.hbmMask,
-                        0,
-                        h as u32,
-                        Some(mask_pixels.as_mut_ptr() as *mut _),
-                        &mut bmi,
-                        DIB_RGB_COLORS,
-                    );
-                    if mask_lines != 0 {
-                        for (px, m) in pixels.chunks_exact_mut(4).zip(mask_pixels.chunks_exact(4)) {
-                            // En hbmMask: 0 = píxel opaco, != 0 = transparente
-                            px[3] = if m[0] == 0 { 255 } else { 0 };
-                        }
-                    } else {
-                        for px in pixels.chunks_exact_mut(4) {
-                            if px[0] != 0 || px[1] != 0 || px[2] != 0 {
-                                px[3] = 255;
-                            }
-                        }
+        if !has_alpha {
+            if !icon_info.hbmMask.is_invalid() {
+                let mut mask_pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+                let mask_lines = GetDIBits(
+                    hdc,
+                    icon_info.hbmMask,
+                    0,
+                    h as u32,
+                    Some(mask_pixels.as_mut_ptr() as *mut _),
+                    &mut bmi,
+                    DIB_RGB_COLORS,
+                );
+                if mask_lines != 0 {
+                    for (px, m) in pixels.chunks_exact_mut(4).zip(mask_pixels.chunks_exact(4)) {
+                        px[3] = if m[0] == 0 { 255 } else { 0 };
                     }
                 } else {
                     for px in pixels.chunks_exact_mut(4) {
@@ -585,20 +621,100 @@ fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
                         }
                     }
                 }
+            } else {
+                for px in pixels.chunks_exact_mut(4) {
+                    if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                        px[3] = 255;
+                    }
+                }
             }
-            let _ = DeleteDC(hdc);
-
-            let png = encode_rgba_to_png(w as u32, h as u32, &pixels);
-            Some(format!("data:image/png;base64,{}", base64_encode(&png)))
-        })();
-
-        if !icon_info.hbmColor.is_invalid() {
-            let _ = DeleteObject(HGDIOBJ(icon_info.hbmColor.0));
         }
-        if !icon_info.hbmMask.is_invalid() {
-            let _ = DeleteObject(HGDIOBJ(icon_info.hbmMask.0));
+        let _ = DeleteDC(hdc);
+
+        let png = encode_rgba_to_png(w as u32, h as u32, &pixels);
+        Some(format!("data:image/png;base64,{}", base64_encode(&png)))
+    })();
+
+    if !icon_info.hbmColor.is_invalid() {
+        let _ = DeleteObject(HGDIOBJ(icon_info.hbmColor.0));
+    }
+    if !icon_info.hbmMask.is_invalid() {
+        let _ = DeleteObject(HGDIOBJ(icon_info.hbmMask.0));
+    }
+    result
+}
+
+/// Resuelve el destino del .lnk con IShellLinkW y extrae un icono limpio (64x64) sin flecha de acceso directo.
+/// Usa SHGetFileInfoW únicamente como fallback para accesos especiales sin archivo ejecutable directo.
+fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
+    let lnk_w: Vec<u16> = format!("{}\0", lnk_path).encode_utf16().collect();
+    unsafe {
+        // 1. Intentar resolver destino/icono con IShellLinkW + PrivateExtractIconsW (sin flecha de acceso directo)
+        if let Ok(shell_link) =
+            CoCreateInstance::<_, IShellLinkW>(&ShellLink, None, CLSCTX_INPROC_SERVER)
+        {
+            if let Ok(persist) = shell_link.cast::<IPersistFile>() {
+                if persist.Load(PCWSTR(lnk_w.as_ptr()), STGM_READ).is_ok() {
+                    let mut icon_buf = [0u16; 260];
+                    let mut icon_idx: i32 = 0;
+                    let _ = shell_link.GetIconLocation(&mut icon_buf, &mut icon_idx);
+                    let mut icon_src = expand_env_vars(&wide_buf_to_string(&icon_buf));
+
+                    if icon_src.is_empty() || !Path::new(&icon_src).exists() {
+                        let mut target_buf = [0u16; 260];
+                        if shell_link
+                            .GetPath(&mut target_buf, std::ptr::null_mut(), SLGP_RAWPATH.0 as u32)
+                            .is_ok()
+                        {
+                            let target = expand_env_vars(&wide_buf_to_string(&target_buf));
+                            if !target.is_empty() && Path::new(&target).exists() {
+                                icon_src = target;
+                                icon_idx = 0;
+                            }
+                        }
+                    }
+
+                    if !icon_src.is_empty() && Path::new(&icon_src).exists() {
+                        let src_w: Vec<u16> = format!("{}\0", icon_src).encode_utf16().collect();
+                        let mut hicon = HICON::default();
+                        let mut icon_id: u32 = 0;
+                        let count = PrivateExtractIconsW(
+                            PCWSTR(src_w.as_ptr()),
+                            icon_idx,
+                            64,
+                            64,
+                            Some(&mut hicon),
+                            Some(&mut icon_id),
+                            1,
+                            0,
+                        );
+                        if count > 0 && !hicon.is_invalid() {
+                            let png = hicon_to_png_data_url(hicon);
+                            let _ = DestroyIcon(hicon);
+                            if png.is_some() {
+                                return png;
+                            }
+                        }
+                    }
+                }
+            }
         }
-        result
+
+        // 2. Fallback para accesos especiales (UWP/shell) vía SHGetFileInfoW
+        let mut sfi = SHFILEINFOW::default();
+        let res = SHGetFileInfoW(
+            PCWSTR(lnk_w.as_ptr()),
+            Default::default(),
+            Some(&mut sfi),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if res == 0 || sfi.hIcon.is_invalid() {
+            return None;
+        }
+        let png = hicon_to_png_data_url(sfi.hIcon);
+        let _ = DestroyIcon(sfi.hIcon);
+        png
     }
 }
 
@@ -632,6 +748,20 @@ pub fn set_fn_remap(state: State<'_, AppState>, enabled: bool) -> Result<(), Str
         sync_fn_mappings(&cfg.keyboard_mappings);
         let _ = crate::state::save_config_to_disk(&cfg);
     }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_launchpad_vibrancy(app: AppHandle, acrylic: bool) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("launchpad") {
+        apply_launchpad_vibrancy_internal(&win, acrylic);
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn invalidate_launcher_cache() -> Result<(), String> {
+    invalidate_cache_internal();
     Ok(())
 }
 
@@ -714,16 +844,69 @@ pub fn run_system_action(action: String) -> Result<(), String> {
     Ok(())
 }
 
-fn categorize_shortcut(path: &Path, root: &Path) -> String {
+fn map_clean_category(name: &str, raw_folder: &str) -> String {
+    let n = name.to_lowercase();
+    let f = raw_folder.to_lowercase();
+
+    if n.contains("chrome")
+        || n.contains("edge")
+        || n.contains("firefox")
+        || n.contains("brave")
+        || n.contains("opera")
+        || n.contains("vivaldi")
+    {
+        return "Navegadores".to_string();
+    }
+
+    if n.contains("word")
+        || n.contains("excel")
+        || n.contains("powerpoint")
+        || n.contains("outlook")
+        || n.contains("onenote")
+        || n.contains("access")
+        || n.contains("publisher")
+        || n.contains("teams")
+        || n.contains("notion")
+        || n.contains("obsidian")
+        || n.contains("code")
+        || n.contains("studio")
+        || f.contains("office")
+        || f.contains("libreoffice")
+    {
+        return "Productividad".to_string();
+    }
+
+    if f.contains("system")
+        || f.contains("administrative")
+        || f.contains("windows")
+        || n.contains("command prompt")
+        || n.contains("powershell")
+        || n.contains("terminal")
+        || n.contains("control panel")
+        || n.contains("task manager")
+        || n.contains("registry")
+        || n.contains("disk cleanup")
+        || n.contains("computer management")
+        || n.contains("component services")
+        || n.contains("character map")
+    {
+        return "Sistema".to_string();
+    }
+
+    "Utilidades".to_string()
+}
+
+fn categorize_shortcut(path: &Path, root: &Path, name: &str) -> String {
+    let mut raw_folder = String::new();
     if let Ok(rel) = path.strip_prefix(root) {
         let mut components = rel.components();
         if let Some(first) = components.next() {
             if components.next().is_some() {
-                return first.as_os_str().to_string_lossy().to_string();
+                raw_folder = first.as_os_str().to_string_lossy().to_string();
             }
         }
     }
-    "General".to_string()
+    map_clean_category(name, &raw_folder)
 }
 
 #[tauri::command]
@@ -790,20 +973,13 @@ pub fn list_launcher_apps(
                 continue;
             };
             let lower = stem.to_lowercase();
-            if lower.contains("uninstall")
-                || lower.contains("desinstalar")
-                || lower.contains("readme")
-                || lower.contains("release notes")
-            {
-                continue;
-            }
             if !seen_names.insert(lower) {
                 continue;
             }
 
             let lnk_path = path.to_string_lossy().to_string();
             let hidden = hidden_set.contains(&lnk_path) || hidden_set.contains(stem);
-            let target_category = categorize_shortcut(path, root_path);
+            let target_category = categorize_shortcut(path, root_path, stem);
             let icon_data_url = extract_shortcut_icon_data_url(&lnk_path);
 
             items.push(LauncherAppItem {

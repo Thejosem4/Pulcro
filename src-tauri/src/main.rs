@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Manager, State, WindowEvent,
+    Emitter, Manager, State, WindowEvent,
 };
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HANDLE};
@@ -137,7 +137,20 @@ fn main() {
                         }
                     }
                     "quit" => {
-                        app.exit(0);
+                        let has_active = app
+                            .try_state::<AppState>()
+                            .map(|st| st.jobs.has_active_jobs())
+                            .unwrap_or(false);
+                        if has_active {
+                            if let Some(win) = app.get_webview_window("main") {
+                                let _ = win.show();
+                                let _ = win.unminimize();
+                                let _ = win.set_focus();
+                            }
+                            let _ = app.emit_to("main", "confirm-quit-with-jobs", ());
+                        } else {
+                            app.exit(0);
+                        }
                     }
                     _ => {}
                 })
@@ -233,6 +246,8 @@ fn main() {
             modules::hooks::open_launchpad_overlay,
             modules::hooks::hide_launchpad_overlay,
             modules::hooks::run_system_action,
+            modules::hooks::invalidate_launcher_cache,
+            modules::hooks::set_launchpad_vibrancy,
             // Fase 2: Actualizador de Aplicaciones (WinGet + Dev)
             modules::updater::check_winget_updates,
             modules::updater::upgrade_winget_package,
@@ -246,6 +261,18 @@ fn main() {
             modules::drivers::open_driver_folder,
             modules::drivers::search_driver_updates,
             modules::drivers::install_driver_updates,
+            // Fase 3: Personalización del Escritorio
+            modules::desktop::get_desktop_state,
+            modules::desktop::apply_desktop_setting,
+            modules::desktop::apply_desktop_preset,
+            modules::desktop::restore_desktop_backup,
+            modules::desktop::restart_explorer_shell,
+            // Fase 4: Gestor Persistente de Tareas en Segundo Plano
+            modules::jobs::get_jobs_snapshot,
+            modules::jobs::cancel_job,
+            modules::jobs::cancel_all_jobs,
+            modules::jobs::clear_finished_jobs,
+            modules::jobs::force_quit_app,
         ])
         .run(tauri::generate_context!())
         .expect("Error ejecutando Pulcro Suite");

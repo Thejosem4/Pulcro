@@ -13,6 +13,10 @@ pub struct KeyboardMapping {
     pub enabled: bool,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub theme: String,
@@ -22,6 +26,12 @@ pub struct AppConfig {
     pub launcher_rows: u32,
     pub launcher_icon_size: u32,
     pub hidden_apps: Vec<String>,
+    #[serde(default)]
+    pub pinned_apps: Vec<String>,
+    #[serde(default = "default_true")]
+    pub launchpad_acrylic: bool,
+    #[serde(default)]
+    pub show_filler_apps: bool,
     pub keyboard_mappings: Vec<KeyboardMapping>,
 }
 
@@ -35,6 +45,9 @@ impl Default for AppConfig {
             launcher_rows: 4,
             launcher_icon_size: 64,
             hidden_apps: Vec::new(),
+            pinned_apps: Vec::new(),
+            launchpad_acrylic: true,
+            show_filler_apps: false,
             keyboard_mappings: vec![
                 KeyboardMapping { fkey: "F1".into(), action: "brightness_down".into(), label: "Bajar brillo".into(), enabled: true },
                 KeyboardMapping { fkey: "F2".into(), action: "brightness_up".into(), label: "Subir brillo".into(), enabled: true },
@@ -88,6 +101,7 @@ pub struct AppState {
     pub networks: Mutex<Networks>,
     pub config: Mutex<AppConfig>,
     pub hw_cache: Mutex<Option<crate::modules::telemetry::SystemInfoSummary>>,
+    pub jobs: Arc<crate::modules::jobs::JobsManager>,
 }
 
 impl AppState {
@@ -106,6 +120,7 @@ impl AppState {
             networks: Mutex::new(networks),
             config: Mutex::new(initial_config),
             hw_cache: Mutex::new(None),
+            jobs: Arc::new(crate::modules::jobs::JobsManager::new()),
         }
     }
 }
