@@ -353,8 +353,41 @@ impl JobsManager {
         cancel_flag: &Arc<AtomicBool>,
         child_pid: &Arc<AtomicU32>,
     ) -> Result<(i32, String), String> {
-        let mut child = Command::new(program)
-            .args(args)
+        let mut cmd = Command::new(program);
+        cmd.args(args);
+        self.run_cancellable_spawn(app, job_id, program, cmd, cancel_flag, child_pid)
+    }
+
+    fn run_cancellable_raw_cmd(
+        &self,
+        app: &AppHandle,
+        job_id: &str,
+        raw_uninstall: &str,
+        cancel_flag: &Arc<AtomicBool>,
+        child_pid: &Arc<AtomicU32>,
+    ) -> Result<(i32, String), String> {
+        let trimmed = raw_uninstall.trim();
+        let normalized = if !trimmed.starts_with('"') && std::path::Path::new(trimmed).exists() {
+            format!("\"{trimmed}\"")
+        } else {
+            trimmed.to_string()
+        };
+        let mut cmd = Command::new("cmd.exe");
+        // En Windows, cmd.exe /C "..." elimina solo las comillas exteriores y respeta comillas internas intactas
+        cmd.raw_arg(format!("/C \"{normalized}\""));
+        self.run_cancellable_spawn(app, job_id, "cmd.exe", cmd, cancel_flag, child_pid)
+    }
+
+    fn run_cancellable_spawn(
+        &self,
+        app: &AppHandle,
+        job_id: &str,
+        program: &str,
+        mut cmd: Command,
+        cancel_flag: &Arc<AtomicBool>,
+        child_pid: &Arc<AtomicU32>,
+    ) -> Result<(i32, String), String> {
+        let mut child = cmd
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .creation_flags(CREATE_NO_WINDOW)
@@ -598,12 +631,10 @@ impl JobsManager {
                         &child_pid,
                     )
                 } else {
-                    let cmd_str = uninstall_string.trim();
-                    self.run_cancellable_command(
+                    self.run_cancellable_raw_cmd(
                         app,
                         &job_id,
-                        "cmd.exe",
-                        &["/C", cmd_str],
+                        &uninstall_string,
                         &cancel_flag,
                         &child_pid,
                     )
