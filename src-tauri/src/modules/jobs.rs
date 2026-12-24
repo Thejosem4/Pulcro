@@ -10,6 +10,14 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Emitter, State};
 
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+use windows::Win32::UI::Shell::{
+    ShellExecuteExW, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
+};
+use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -358,6 +366,96 @@ impl JobsManager {
         self.run_cancellable_spawn(app, job_id, program, cmd, cancel_flag, child_pid)
     }
 
+    fn split_exe_and_args(raw: &str) -> (String, String) {
+        let trimmed = raw.trim();
+        if let Some(rest) = trimmed.strip_prefix('"') {
+            if let Some(end_q) = rest.find('"') {
+                let exe = rest[..end_q].trim().to_string();
+                let args = rest[end_q + 1..].trim().to_string();
+                return (exe, args);
+            }
+        }
+        if std::path::Path::new(trimmed).exists() {
+            return (trimmed.to_string(), String::new());
+        }
+        if let Some(idx) = trimmed.find(char::is_whitespace) {
+            let exe = trimmed[..idx].trim().to_string();
+            let args = trimmed[idx..].trim().to_string();
+            (exe, args)
+        } else {
+            (trimmed.to_string(), String::new())
+        }
+    }
+
+    fn needs_elevation_for_uninstall(raw: &str, exe: &str) -> bool {
+        if crate::is_process_elevated() {
+            return false;
+        }
+        let low_raw = raw.to_lowercase();
+        let low_exe = exe.to_lowercase();
+        low_raw.contains("--system-level")
+            || low_raw.contains("/allusers")
+            || low_exe.contains("\\program files")
+            || low_exe.contains("\\windows\\")
+            || low_exe.ends_with("msiexec.exe")
+            || low_exe == "msiexec"
+    }
+
+    fn run_cancellable_elevated(
+        &self,
+        exe: &str,
+        args: &str,
+        cancel_flag: &Arc<AtomicBool>,
+        child_pid: &Arc<AtomicU32>,
+    ) -> Result<(i32, String), String> {
+        let verb_w: Vec<u16> = "runas\0".encode_utf16().collect();
+        let file_w: Vec<u16> = format!("{exe}\0").encode_utf16().collect();
+        let params_w: Vec<u16> = format!("{args}\0").encode_utf16().collect();
+
+        unsafe {
+            let mut sei = SHELLEXECUTEINFOW {
+                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+                fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC,
+                lpVerb: PCWSTR(verb_w.as_ptr()),
+                lpFile: PCWSTR(file_w.as_ptr()),
+                lpParameters: if args.is_empty() {
+                    PCWSTR::null()
+                } else {
+                    PCWSTR(params_w.as_ptr())
+                },
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+
+            ShellExecuteExW(&mut sei)
+                .map_err(|e| format!("No se pudo solicitar elevación UAC ({e})"))?;
+
+            if sei.hProcess.is_invalid() {
+                return Ok((0, String::new()));
+            }
+
+            let pid = windows::Win32::System::Threading::GetProcessId(sei.hProcess);
+            child_pid.store(pid, Ordering::SeqCst);
+
+            loop {
+                if cancel_flag.load(Ordering::SeqCst) {
+                    kill_pid_tree(pid);
+                    let _ = CloseHandle(sei.hProcess);
+                    child_pid.store(0, Ordering::SeqCst);
+                    return Err("CANCELLED".into());
+                }
+                let wait = WaitForSingleObject(sei.hProcess, 200);
+                if wait == WAIT_OBJECT_0 {
+                    let mut exit_code: u32 = 0;
+                    let _ = GetExitCodeProcess(sei.hProcess, &mut exit_code);
+                    let _ = CloseHandle(sei.hProcess);
+                    child_pid.store(0, Ordering::SeqCst);
+                    return Ok((exit_code as i32, String::new()));
+                }
+            }
+        }
+    }
+
     fn run_cancellable_raw_cmd(
         &self,
         app: &AppHandle,
@@ -367,6 +465,12 @@ impl JobsManager {
         child_pid: &Arc<AtomicU32>,
     ) -> Result<(i32, String), String> {
         let trimmed = raw_uninstall.trim();
+        let (exe, args) = Self::split_exe_and_args(trimmed);
+
+        if Self::needs_elevation_for_uninstall(trimmed, &exe) {
+            return self.run_cancellable_elevated(&exe, &args, cancel_flag, child_pid);
+        }
+
         let normalized = if !trimmed.starts_with('"') && std::path::Path::new(trimmed).exists() {
             format!("\"{trimmed}\"")
         } else {
@@ -375,7 +479,15 @@ impl JobsManager {
         let mut cmd = Command::new("cmd.exe");
         // En Windows, cmd.exe /C "..." elimina solo las comillas exteriores y respeta comillas internas intactas
         cmd.raw_arg(format!("/C \"{normalized}\""));
-        self.run_cancellable_spawn(app, job_id, "cmd.exe", cmd, cancel_flag, child_pid)
+        let res = self.run_cancellable_spawn(app, job_id, "cmd.exe", cmd, cancel_flag, child_pid);
+
+        // Si falló por falta de privilegios (19 = Chromium/Copilot elevation required, 740 = ERROR_ELEVATION_REQUIRED, 5 = Access Denied), reintentar con UAC
+        if let Ok((code, _)) = &res {
+            if !crate::is_process_elevated() && (*code == 19 || *code == 740 || *code == 5) {
+                return self.run_cancellable_elevated(&exe, &args, cancel_flag, child_pid);
+            }
+        }
+        res
     }
 
     fn run_cancellable_spawn(
@@ -641,11 +753,17 @@ impl JobsManager {
                 };
 
                 match res {
-                    Ok((0, _)) => {
+                    Ok((code, _)) if code == 0 || code == 3010 => {
+                        let reboot = code == 3010;
                         crate::modules::hooks::invalidate_cache_internal();
                         self.update_job(app, &job_id, |j| {
                             j.status = "completed".into();
-                            j.detail = format!("{app_name} desinstalado");
+                            j.requires_reboot = reboot;
+                            j.detail = if reboot {
+                                format!("{app_name} desinstalado (requiere reiniciar)")
+                            } else {
+                                format!("{app_name} desinstalado")
+                            };
                             j.finished_at = Some(now_secs());
                         });
                     }
