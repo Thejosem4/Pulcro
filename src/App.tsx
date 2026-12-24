@@ -11,6 +11,7 @@ import Cleaner from "./views/Cleaner";
 import Privacy from "./views/Privacy";
 import Applications from "./views/Applications";
 import Startup from "./views/Startup";
+import Drivers from "./views/Drivers";
 import Launcher from "./views/Launcher";
 import LaunchpadOverlay from "./views/LaunchpadOverlay";
 import Keyboard from "./views/Keyboard";
@@ -121,6 +122,8 @@ export default function App() {
         return <Applications />;
       case "startup":
         return <Startup />;
+      case "drivers":
+        return <Drivers />;
       case "launcher":
         return (
           <Launcher config={config} onUpdateConfig={handleUpdateConfig} />

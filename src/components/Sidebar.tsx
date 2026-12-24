@@ -9,6 +9,7 @@ import {
   Rocket,
   LayoutGrid,
   Keyboard,
+  HardDrive,
   Settings,
   Info,
   Sparkles,
@@ -49,6 +50,7 @@ const SECTIONS: NavSection[] = [
       { id: "privacy", label: "Privacidad", icon: ShieldCheck },
       { id: "apps", label: "Aplicaciones", icon: Package },
       { id: "startup", label: "Arranque", icon: Rocket },
+      { id: "drivers", label: "Controladores", icon: HardDrive },
     ],
   },
   {

@@ -84,7 +84,12 @@ export default function LaunchpadOverlay({ config }: { config: AppConfig }) {
       setPage(0);
       setSelectedIdx(0);
       setConfirmPower(null);
-      loadApps();
+      setApps((prev) => {
+        if (prev.length === 0) {
+          void loadApps();
+        }
+        return prev;
+      });
       window.setTimeout(() => inputRef.current?.focus(), 30);
     });
     return () => {

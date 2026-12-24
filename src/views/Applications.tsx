@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { InstalledApp, LeftoverItem } from "../types/ipc";
+import AppUpdatesTab from "../components/AppUpdatesTab";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -30,7 +31,7 @@ function formatSizeKb(kb: number): string {
   return formatBytes(kb * 1024);
 }
 
-type AppTab = "win32" | "uwp";
+type AppTab = "win32" | "uwp" | "updates";
 
 export default function Applications() {
   const [apps, setApps] = useState<InstalledApp[]>([]);
@@ -350,6 +351,13 @@ export default function Applications() {
             <Package size={15} />
             Apps Windows UWP ({uwpApps.length})
           </button>
+          <button
+            className={`segmented-item ${tab === "updates" ? "active" : ""}`}
+            onClick={() => setTab("updates")}
+          >
+            <Sparkles size={15} />
+            Actualizaciones
+          </button>
         </div>
 
         <div
@@ -412,7 +420,10 @@ export default function Applications() {
         </div>
       </div>
 
-      {/* Tabla de aplicaciones */}
+      {/* Contenido de pestaña */}
+      {tab === "updates" ? (
+        <AppUpdatesTab />
+      ) : (
       <div className="table-wrap" style={{ marginBottom: 20 }}>
         <table className="table">
           <thead>
@@ -540,6 +551,7 @@ export default function Applications() {
           </tbody>
         </table>
       </div>
+      )}
 
       {/* Escáner de restos */}
       <div className="card">

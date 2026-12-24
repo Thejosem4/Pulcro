@@ -171,6 +171,7 @@ fn main() {
                         api.prevent_close();
                     }
                     WindowEvent::Focused(false) => {
+                        modules::hooks::note_launchpad_hidden();
                         let _ = window.hide();
                     }
                     _ => {}
@@ -232,6 +233,19 @@ fn main() {
             modules::hooks::open_launchpad_overlay,
             modules::hooks::hide_launchpad_overlay,
             modules::hooks::run_system_action,
+            // Fase 2: Actualizador de Aplicaciones (WinGet + Dev)
+            modules::updater::check_winget_updates,
+            modules::updater::upgrade_winget_package,
+            modules::updater::detect_dev_managers,
+            modules::updater::scan_dev_updates,
+            modules::updater::upgrade_dev_package,
+            // Fase 2: Gestor y Backup de Controladores
+            modules::drivers::list_drivers,
+            modules::drivers::export_drivers,
+            modules::drivers::restore_drivers,
+            modules::drivers::open_driver_folder,
+            modules::drivers::search_driver_updates,
+            modules::drivers::install_driver_updates,
         ])
         .run(tauri::generate_context!())
         .expect("Error ejecutando Pulcro Suite");

@@ -9,6 +9,7 @@ export type ViewId =
   | "privacy"
   | "apps"
   | "startup"
+  | "drivers"
   | "launcher"
   | "keyboard"
   | "settings"
@@ -161,4 +162,81 @@ export interface HooksStatus {
   hook_running: boolean;
   launcher_hook_enabled: boolean;
   fn_remap_enabled: boolean;
+}
+
+// --- Fase 2: Actualizador de Aplicaciones (WinGet + Dev) ---
+export interface WingetUpdateItem {
+  name: string;
+  id: string;
+  current_version: string;
+  available_version: string;
+  source: string;
+}
+
+export interface WingetScanResult {
+  winget_available: boolean;
+  message: string | null;
+  items: WingetUpdateItem[];
+}
+
+export interface UpgradeActionResult {
+  id: string;
+  success: boolean;
+  message: string;
+}
+
+export interface DevManagerStatus {
+  id: "pip" | "npm" | "scoop" | "choco";
+  label: string;
+  installed: boolean;
+  version: string | null;
+}
+
+export interface DevPackageUpdate {
+  manager: string;
+  name: string;
+  current_version: string;
+  available_version: string;
+}
+
+// --- Fase 2: Gestor y Backup de Controladores ---
+export interface DriverItem {
+  device_name: string;
+  manufacturer: string;
+  device_class: string;
+  driver_version: string;
+  driver_date: string;
+  inf_name: string;
+}
+
+export interface DriverBackupResult {
+  dest_dir: string;
+  exported_count: number;
+  total_bytes: number;
+  message: string;
+}
+
+export interface DriverRestoreResult {
+  source_dir: string;
+  added_count: number;
+  reboot_required: boolean;
+  message: string;
+}
+
+export interface DriverUpdateItem {
+  update_id: string;
+  title: string;
+  driver_class: string;
+  manufacturer: string;
+  model: string;
+  driver_date: string;
+  reboot_required: boolean;
+}
+
+export interface DriverInstallResult {
+  installed_count: number;
+  failed_count: number;
+  reboot_required: boolean;
+  restore_point_created: boolean;
+  message: string;
 }

@@ -1,23 +1,27 @@
 use crate::state::{AppState, KeyboardMapping};
+use flate2::write::ZlibEncoder;
+use flate2::Compression;
 use once_cell::sync::OnceCell;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
+use std::io::Write;
 use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::Command;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, Position, State};
 use walkdir::WalkDir;
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{LPARAM, LRESULT, S_FALSE, S_OK, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits, GetObjectW, BITMAP, BITMAPINFO,
     BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, HGDIOBJ,
 };
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP,
     VK_CONTROL, VK_F1, VK_F12, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
@@ -58,6 +62,12 @@ static LAUNCHER_FLAG: OnceCell<Arc<AtomicBool>> = OnceCell::new();
 static FN_REMAP_FLAG: OnceCell<Arc<AtomicBool>> = OnceCell::new();
 static DISPATCHER_THREAD: OnceCell<thread::Thread> = OnceCell::new();
 static APPS_CACHE: OnceCell<Mutex<Option<Vec<LauncherAppItem>>>> = OnceCell::new();
+static LAST_HIDE_MS: AtomicU64 = AtomicU64::new(0);
+
+pub fn note_launchpad_hidden() {
+    let now = unsafe { GetTickCount64() };
+    LAST_HIDE_MS.store(now, Ordering::Relaxed);
+}
 
 // Mapeo predeterminado F1..F12 sincronizado con AppConfig::default()
 static FN_ACTIONS: [AtomicU8; 12] = [
@@ -286,14 +296,41 @@ unsafe extern "system" fn low_level_keyboard_proc(
     CallNextHookEx(None, n_code, w_param, l_param)
 }
 
+fn center_on_active_monitor(app: &AppHandle, win: &tauri::WebviewWindow) {
+    if let (Ok(cursor), Ok(monitors), Ok(win_size)) = (
+        app.cursor_position(),
+        win.available_monitors(),
+        win.outer_size(),
+    ) {
+        let cx = cursor.x as i32;
+        let cy = cursor.y as i32;
+        for m in monitors {
+            let pos = m.position();
+            let size = m.size();
+            let right = pos.x + size.width as i32;
+            let bottom = pos.y + size.height as i32;
+            if cx >= pos.x && cx < right && cy >= pos.y && cy < bottom {
+                let x = pos.x + ((size.width as i32 - win_size.width as i32) / 2);
+                let y = pos.y + ((size.height as i32 - win_size.height as i32) / 2);
+                let _ = win.set_position(Position::Physical(PhysicalPosition { x, y }));
+                return;
+            }
+        }
+    }
+    let _ = win.center();
+}
+
 fn toggle_launchpad_window(app: &AppHandle) {
     if let Some(win) = app.get_webview_window("launchpad") {
         let is_visible = win.is_visible().unwrap_or(false);
         let is_focused = win.is_focused().unwrap_or(false);
+        let now = unsafe { GetTickCount64() };
+        let recently_hidden = now.saturating_sub(LAST_HIDE_MS.load(Ordering::Relaxed)) < 250;
+
         if is_visible && is_focused {
             let _ = win.hide();
-        } else {
-            let _ = win.center();
+        } else if !recently_hidden {
+            center_on_active_monitor(app, &win);
             let _ = win.show();
             let _ = win.set_focus();
             let _ = app.emit("launchpad-opened", ());
@@ -374,16 +411,6 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-fn adler32(data: &[u8]) -> u32 {
-    let mut a = 1u32;
-    let mut b = 0u32;
-    for &byte in data {
-        a = (a + byte as u32) % 65521;
-        b = (b + a) % 65521;
-    }
-    (b << 16) | a
-}
-
 fn write_png_chunk(out: &mut Vec<u8>, tag: &[u8; 4], payload: &[u8]) {
     out.extend_from_slice(&(payload.len() as u32).to_be_bytes());
     out.extend_from_slice(tag);
@@ -403,22 +430,9 @@ fn encode_rgba_to_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
         raw.extend_from_slice(&rgba[start..start + (width as usize) * 4]);
     }
 
-    // Zlib stream con bloques DEFLATE sin compresión (máx 65535 bytes por bloque)
-    let mut zlib = Vec::with_capacity(raw.len() + 32);
-    zlib.push(0x78);
-    zlib.push(0x01);
-    let mut offset = 0usize;
-    while offset < raw.len() {
-        let chunk_len = (raw.len() - offset).min(65535);
-        let is_last = offset + chunk_len == raw.len();
-        zlib.push(if is_last { 0x01 } else { 0x00 });
-        let len_u16 = chunk_len as u16;
-        zlib.extend_from_slice(&len_u16.to_le_bytes());
-        zlib.extend_from_slice(&(!len_u16).to_le_bytes());
-        zlib.extend_from_slice(&raw[offset..offset + chunk_len]);
-        offset += chunk_len;
-    }
-    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+    let mut encoder = ZlibEncoder::new(Vec::with_capacity(raw.len() / 2), Compression::fast());
+    let _ = encoder.write_all(&raw);
+    let zlib = encoder.finish().unwrap_or_default();
 
     let mut png = Vec::with_capacity(zlib.len() + 64);
     png.extend_from_slice(b"\x89PNG\r\n\x1a\n");
@@ -528,8 +542,8 @@ fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
                 &mut bmi,
                 DIB_RGB_COLORS,
             );
-            let _ = DeleteDC(hdc);
             if lines == 0 {
+                let _ = DeleteDC(hdc);
                 return None;
             }
 
@@ -541,12 +555,38 @@ fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
                 }
             }
             if !has_alpha {
-                for px in pixels.chunks_exact_mut(4) {
-                    if px[0] != 0 || px[1] != 0 || px[2] != 0 {
-                        px[3] = 255;
+                if !icon_info.hbmMask.is_invalid() {
+                    let mut mask_pixels = vec![0u8; (w as usize) * (h as usize) * 4];
+                    let mask_lines = GetDIBits(
+                        hdc,
+                        icon_info.hbmMask,
+                        0,
+                        h as u32,
+                        Some(mask_pixels.as_mut_ptr() as *mut _),
+                        &mut bmi,
+                        DIB_RGB_COLORS,
+                    );
+                    if mask_lines != 0 {
+                        for (px, m) in pixels.chunks_exact_mut(4).zip(mask_pixels.chunks_exact(4)) {
+                            // En hbmMask: 0 = píxel opaco, != 0 = transparente
+                            px[3] = if m[0] == 0 { 255 } else { 0 };
+                        }
+                    } else {
+                        for px in pixels.chunks_exact_mut(4) {
+                            if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                                px[3] = 255;
+                            }
+                        }
+                    }
+                } else {
+                    for px in pixels.chunks_exact_mut(4) {
+                        if px[0] != 0 || px[1] != 0 || px[2] != 0 {
+                            px[3] = 255;
+                        }
                     }
                 }
             }
+            let _ = DeleteDC(hdc);
 
             let png = encode_rgba_to_png(w as u32, h as u32, &pixels);
             Some(format!("data:image/png;base64,{}", base64_encode(&png)))
@@ -725,9 +765,8 @@ pub fn list_launcher_apps(
     let mut seen_names: HashSet<String> = HashSet::new();
     let mut items: Vec<LauncherAppItem> = Vec::new();
 
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-    }
+    let com_hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    let should_uninit = com_hr == S_OK || com_hr == S_FALSE;
 
     for root_str in roots {
         let root_path = Path::new(&root_str);
@@ -777,8 +816,10 @@ pub fn list_launcher_apps(
         }
     }
 
-    unsafe {
-        CoUninitialize();
+    if should_uninit {
+        unsafe {
+            CoUninitialize();
+        }
     }
 
     items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
