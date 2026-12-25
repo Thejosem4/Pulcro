@@ -12,6 +12,7 @@ import {
   DevPackageUpdate,
   JobItem,
   JobsSnapshot,
+  StoreScanResult,
   ViewId,
   WingetScanResult,
 } from "../types/ipc";
@@ -28,6 +29,8 @@ interface JobsContextValue {
   setDevManagers: React.Dispatch<React.SetStateAction<DevManagerStatus[] | null>>;
   devUpdates: Record<string, DevPackageUpdate[]>;
   setDevUpdates: React.Dispatch<React.SetStateAction<Record<string, DevPackageUpdate[]>>>;
+  storeResult: StoreScanResult | null;
+  setStoreResult: React.Dispatch<React.SetStateAction<StoreScanResult | null>>;
   refreshSnapshot: () => Promise<void>;
   cancelJob: (jobId: string) => Promise<void>;
   cancelAllJobs: () => Promise<void>;
@@ -58,6 +61,7 @@ export function JobsProvider({
   const [wingetResult, setWingetResult] = useState<WingetScanResult | null>(null);
   const [devManagers, setDevManagers] = useState<DevManagerStatus[] | null>(null);
   const [devUpdates, setDevUpdates] = useState<Record<string, DevPackageUpdate[]>>({});
+  const [storeResult, setStoreResult] = useState<StoreScanResult | null>(null);
 
   const refreshSnapshot = useCallback(async () => {
     try {
@@ -154,6 +158,8 @@ export function JobsProvider({
         setDevManagers,
         devUpdates,
         setDevUpdates,
+        storeResult,
+        setStoreResult,
         refreshSnapshot,
         cancelJob,
         cancelAllJobs,

@@ -31,3 +31,6 @@ Especificación maestra: [especificaci_n_t_cnica_y_arquitectura_suite_de_optimiz
 - **Sin compilación nativa local:** El disco `C:` tiene espacio limitado; **no** instalar VS Build Tools localmente ni subir `src-tauri/target/` o `node_modules/`.
 - **Pipeline oficial:** [.github/workflows/build.yml](./.github/workflows/build.yml) compila en `windows-latest` con `tauri-apps/tauri-action@v0` en cada `push` a `main` o ejecución manual (`workflow_dispatch`), generando el `.exe` e instalador como *draft release* (`v0.1.0`).
 - **Validación local permitida:** `npx tsc --noEmit` y `npm run build` (ligeros en disco). La validación de Rust/Tauri (`cargo` + enlazado MSVC) corre en GitHub Actions.
+
+## Skills Activas (Rust + Tauri v2 + Windows)
+- Todo agente que trabaje en `src-tauri/` debe seguir [.agents/skills/pulcro-tauri-rust/SKILL.md](./.agents/skills/pulcro-tauri-rust/SKILL.md) y aplicar las skills globales de `actionbook/rust-skills` (`m01-ownership`, `m06-error-handling`, `m07-concurrency`, `m10-performance`, `m12-lifecycle`, `m15-anti-pattern`, `unsafe-checker`, `coding-guidelines`).

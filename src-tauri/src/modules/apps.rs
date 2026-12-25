@@ -291,6 +291,33 @@ pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
     Ok(apps)
 }
 
+/// Comprueba si una aplicación Win32 sigue registrada en HKLM/WOW6432Node/HKCU Uninstall.
+pub fn is_win32_app_still_installed(uninstall_string: &str, app_name: &str) -> bool {
+    let mut apps = Vec::new();
+    collect_win32_from_hive(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        &mut apps,
+    );
+    collect_win32_from_hive(
+        HKEY_LOCAL_MACHINE,
+        r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+        &mut apps,
+    );
+    collect_win32_from_hive(
+        HKEY_CURRENT_USER,
+        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+        &mut apps,
+    );
+
+    let target_cmd = uninstall_string.trim().to_lowercase();
+    let target_name = app_name.trim().to_lowercase();
+    apps.iter().any(|a| {
+        (!target_cmd.is_empty() && a.uninstall_string.trim().to_lowercase() == target_cmd)
+            || (!target_name.is_empty() && a.name.trim().to_lowercase() == target_name)
+    })
+}
+
 #[tauri::command]
 pub fn uninstall_app(
     app: AppHandle,
@@ -384,13 +411,19 @@ fn normalize_app_tokens(names: &[String]) -> Vec<(String, String)> {
 
         let words: Vec<&str> = cleaned
             .split_whitespace()
-            .filter(|w| w.len() >= 4)
+            .filter(|w| w.len() >= 3)
             .filter(|w| !stop_words.contains(w))
             .filter(|w| !w.chars().all(|c| c.is_ascii_digit()))
             .collect();
 
-        if let Some(first) = words.first() {
-            let tok = (*first).to_string();
+        let primary = words
+            .iter()
+            .copied()
+            .find(|w| w.len() >= 4)
+            .or_else(|| words.first().copied());
+
+        if let Some(first) = primary {
+            let tok = first.to_string();
             if seen.insert(tok.clone()) {
                 tokens.push((tok, raw.clone()));
             }
@@ -478,6 +511,33 @@ pub fn scan_leftovers(app_names: Vec<String>) -> Result<Vec<LeftoverItem>, Strin
             }
             let dir_name = entry.file_name().to_string_lossy().to_string();
             let dir_lower = dir_name.to_lowercase();
+
+            // Escanear también subcarpetas dentro de %LOCALAPPDATA%\Programs y %LOCALAPPDATA%\Packages
+            if dir_lower == "programs" || dir_lower == "packages" {
+                if let Ok(sub_entries) = fs::read_dir(&path) {
+                    for sub in sub_entries.flatten() {
+                        let sub_path = sub.path();
+                        if !sub_path.is_dir() {
+                            continue;
+                        }
+                        let sub_lower = sub.file_name().to_string_lossy().to_lowercase();
+                        if is_protected_dir(&sub_lower) {
+                            continue;
+                        }
+                        for (tok, hint) in &tokens {
+                            if sub_lower.contains(tok) {
+                                let key = sub_path.to_string_lossy().to_lowercase();
+                                if seen_paths.insert(key) {
+                                    candidates.push((sub_path, hint.clone()));
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
+
             if is_protected_dir(&dir_lower) {
                 continue;
             }

@@ -103,8 +103,12 @@ fn main() {
         None => return,
     };
 
+    let start_minimized = std::env::args().any(|a| a == "--minimized");
     let initial_config = load_config();
     let app_state = AppState::new(initial_config);
+    if start_minimized {
+        app_state.polling_active.store(false, Ordering::Relaxed);
+    }
     let launcher_flag = app_state.launcher_hook_enabled.clone();
     let fn_flag = app_state.fn_remap_enabled.clone();
 
@@ -112,6 +116,11 @@ fn main() {
         .manage(app_state)
         .setup(move |app| {
             let app_handle = app.handle().clone();
+            if start_minimized {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.hide();
+                }
+            }
             modules::hooks::start_keyboard_hook_thread(
                 app_handle.clone(),
                 launcher_flag,
@@ -237,6 +246,8 @@ fn main() {
             modules::privacy::create_restore_point,
             modules::startup::list_startup_items,
             modules::startup::toggle_startup_item,
+            modules::startup::get_autostart_enabled,
+            modules::startup::set_autostart_enabled,
             // Agente 4: Hooks de Sistema
             modules::hooks::get_hooks_status,
             modules::hooks::set_launcher_hook,
@@ -248,12 +259,14 @@ fn main() {
             modules::hooks::run_system_action,
             modules::hooks::invalidate_launcher_cache,
             modules::hooks::set_launchpad_vibrancy,
-            // Fase 2: Actualizador de Aplicaciones (WinGet + Dev)
+            // Fase 2: Actualizador de Aplicaciones (WinGet + Dev + Tiendas)
             modules::updater::check_winget_updates,
             modules::updater::upgrade_winget_package,
             modules::updater::detect_dev_managers,
             modules::updater::scan_dev_updates,
             modules::updater::upgrade_dev_package,
+            modules::updater::scan_store_updates,
+            modules::updater::open_store_updates,
             // Fase 2: Gestor y Backup de Controladores
             modules::drivers::list_drivers,
             modules::drivers::export_drivers,

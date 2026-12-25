@@ -31,6 +31,9 @@ jobs:
       - name: Instalar dependencias frontend
         run: npm install
 
+      - name: Verificación rápida Rust (cargo check)
+        run: cargo check --manifest-path src-tauri/Cargo.toml
+
       - name: Compilar Tauri (.exe e instalador)
         uses: tauri-apps/tauri-action@v0
         env:

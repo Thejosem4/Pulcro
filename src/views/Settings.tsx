@@ -13,6 +13,7 @@ import {
   CheckCircle2,
   AlertCircle,
   RefreshCw,
+  Power,
   type LucideIcon,
 } from "lucide-react";
 import type { AppConfig, HooksStatus, ThemeMode } from "../types/ipc";
@@ -66,6 +67,34 @@ export default function Settings({
     fn_remap_enabled: config.fn_remap_enabled,
   });
   const [loadingHooks, setLoadingHooks] = useState(false);
+
+  const [autostartEnabled, setAutostartEnabled] = useState(false);
+  const [autostartBusy, setAutostartBusy] = useState(false);
+  const [autostartError, setAutostartError] = useState<string | null>(null);
+
+  useEffect(() => {
+    invoke<boolean>("get_autostart_enabled")
+      .then((val) => setAutostartEnabled(val))
+      .catch(() => {});
+  }, []);
+
+  const handleToggleAutostart = async () => {
+    const next = !autostartEnabled;
+    setAutostartBusy(true);
+    setAutostartError(null);
+    try {
+      const saved = await invoke<boolean>("set_autostart_enabled", {
+        enabled: next,
+      });
+      setAutostartEnabled(saved);
+    } catch (err) {
+      setAutostartError(
+        typeof err === "string" ? err : "No se pudo cambiar el inicio automático.",
+      );
+    } finally {
+      setAutostartBusy(false);
+    }
+  };
 
   const loadHooksStatus = async () => {
     setLoadingHooks(true);
@@ -210,6 +239,59 @@ export default function Settings({
             );
           })}
         </div>
+      </section>
+
+      {/* Inicio con Windows */}
+      <section className="card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: autostartEnabled
+                  ? "var(--accent-blue-soft)"
+                  : "var(--bg-subtle)",
+                color: autostartEnabled
+                  ? "var(--accent-blue)"
+                  : "var(--text-muted)",
+              }}
+            >
+              <Power size={19} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="card-title">Inicio con Windows</h2>
+              <p className="card-description">
+                Inicia Pulcro Suite automáticamente al encender el equipo,
+                minimizado en la bandeja del sistema (0 % CPU en reposo) para
+                mantener activos el Launchpad y los atajos F1–F12.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            role="switch"
+            aria-checked={autostartEnabled}
+            data-checked={autostartEnabled}
+            disabled={autostartBusy}
+            onClick={handleToggleAutostart}
+            className="toggle shrink-0"
+            aria-label="Activar inicio automático con Windows"
+          />
+        </div>
+
+        {autostartError && (
+          <div
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs"
+            style={{
+              backgroundColor: "var(--accent-red-soft)",
+              color: "var(--accent-red)",
+            }}
+          >
+            <AlertCircle size={14} />
+            <span>{autostartError}</span>
+          </div>
+        )}
       </section>
 
       {/* Datos y configuración local */}

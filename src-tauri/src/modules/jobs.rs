@@ -124,7 +124,7 @@ impl JobsManager {
     }
 
     pub fn snapshot(&self) -> JobsSnapshot {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         Self::build_snapshot(&guard.jobs)
     }
 
@@ -146,11 +146,78 @@ impl JobsManager {
     }
 
     pub fn has_active_jobs(&self) -> bool {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .jobs
             .iter()
             .any(|j| j.status == "queued" || j.status == "running")
+    }
+
+    fn enqueue_in_lane(
+        self: &Arc<Self>,
+        app: &AppHandle,
+        is_driver_lane: bool,
+        kind: &str,
+        title: String,
+        target: String,
+        task_builder: impl FnOnce(String) -> JobTask,
+    ) -> String {
+        let job_id = format!("job-{}", self.seq.fetch_add(1, Ordering::Relaxed));
+        let task = task_builder(job_id.clone());
+
+        let tx = {
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            guard.jobs.push(JobItem {
+                id: job_id.clone(),
+                kind: kind.to_string(),
+                title,
+                target,
+                status: "queued".into(),
+                detail: "En cola...".into(),
+                requires_reboot: false,
+                created_at: now_secs(),
+                finished_at: None,
+                error: None,
+            });
+            guard.controls.insert(
+                job_id.clone(),
+                JobControl {
+                    cancel_flag: Arc::new(AtomicBool::new(false)),
+                    child_pid: Arc::new(AtomicU32::new(0)),
+                },
+            );
+
+            let slot = if is_driver_lane {
+                &mut guard.driver_tx
+            } else {
+                &mut guard.installer_tx
+            };
+
+            if let Some(existing) = slot.as_ref() {
+                existing.clone()
+            } else {
+                let (tx, rx) = mpsc::channel::<(JobTask, AppHandle)>();
+                *slot = Some(tx.clone());
+                let mgr = Arc::clone(self);
+                let thread_name = if is_driver_lane {
+                    "pulcro-driver-queue"
+                } else {
+                    "pulcro-installer-queue"
+                };
+                let _ = thread::Builder::new()
+                    .name(thread_name.into())
+                    .spawn(move || {
+                        while let Ok((t, h)) = rx.recv() {
+                            mgr.execute_task(t, &h);
+                        }
+                    });
+                tx
+            }
+        };
+
+        self.emit_snapshot(app);
+        let _ = tx.send((task, app.clone()));
+        job_id
     }
 
     pub fn enqueue_installer(
@@ -161,49 +228,7 @@ impl JobsManager {
         target: String,
         task_builder: impl FnOnce(String) -> JobTask,
     ) -> String {
-        let job_id = format!("job-{}", self.seq.fetch_add(1, Ordering::Relaxed));
-        let task = task_builder(job_id.clone());
-
-        let tx = {
-            let mut guard = self.inner.lock().unwrap();
-            guard.jobs.push(JobItem {
-                id: job_id.clone(),
-                kind: kind.to_string(),
-                title,
-                target,
-                status: "queued".into(),
-                detail: "En cola...".into(),
-                requires_reboot: false,
-                created_at: now_secs(),
-                finished_at: None,
-                error: None,
-            });
-            guard.controls.insert(
-                job_id.clone(),
-                JobControl {
-                    cancel_flag: Arc::new(AtomicBool::new(false)),
-                    child_pid: Arc::new(AtomicU32::new(0)),
-                },
-            );
-
-            if guard.installer_tx.is_none() {
-                let (tx, rx) = mpsc::channel::<(JobTask, AppHandle)>();
-                guard.installer_tx = Some(tx);
-                let mgr = Arc::clone(self);
-                let _ = thread::Builder::new()
-                    .name("pulcro-installer-queue".into())
-                    .spawn(move || {
-                        while let Ok((t, h)) = rx.recv() {
-                            mgr.execute_task(t, &h);
-                        }
-                    });
-            }
-            guard.installer_tx.clone().unwrap()
-        };
-
-        self.emit_snapshot(app);
-        let _ = tx.send((task, app.clone()));
-        job_id
+        self.enqueue_in_lane(app, false, kind, title, target, task_builder)
     }
 
     pub fn enqueue_driver(
@@ -214,53 +239,11 @@ impl JobsManager {
         target: String,
         task_builder: impl FnOnce(String) -> JobTask,
     ) -> String {
-        let job_id = format!("job-{}", self.seq.fetch_add(1, Ordering::Relaxed));
-        let task = task_builder(job_id.clone());
-
-        let tx = {
-            let mut guard = self.inner.lock().unwrap();
-            guard.jobs.push(JobItem {
-                id: job_id.clone(),
-                kind: kind.to_string(),
-                title,
-                target,
-                status: "queued".into(),
-                detail: "En cola...".into(),
-                requires_reboot: false,
-                created_at: now_secs(),
-                finished_at: None,
-                error: None,
-            });
-            guard.controls.insert(
-                job_id.clone(),
-                JobControl {
-                    cancel_flag: Arc::new(AtomicBool::new(false)),
-                    child_pid: Arc::new(AtomicU32::new(0)),
-                },
-            );
-
-            if guard.driver_tx.is_none() {
-                let (tx, rx) = mpsc::channel::<(JobTask, AppHandle)>();
-                guard.driver_tx = Some(tx);
-                let mgr = Arc::clone(self);
-                let _ = thread::Builder::new()
-                    .name("pulcro-driver-queue".into())
-                    .spawn(move || {
-                        while let Ok((t, h)) = rx.recv() {
-                            mgr.execute_task(t, &h);
-                        }
-                    });
-            }
-            guard.driver_tx.clone().unwrap()
-        };
-
-        self.emit_snapshot(app);
-        let _ = tx.send((task, app.clone()));
-        job_id
+        self.enqueue_in_lane(app, true, kind, title, target, task_builder)
     }
 
     fn get_control(&self, job_id: &str) -> Option<(Arc<AtomicBool>, Arc<AtomicU32>)> {
-        let guard = self.inner.lock().unwrap();
+        let guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         guard
             .controls
             .get(job_id)
@@ -269,7 +252,7 @@ impl JobsManager {
 
     fn update_job(&self, app: &AppHandle, job_id: &str, f: impl FnOnce(&mut JobItem)) {
         {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(j) = guard.jobs.iter_mut().find(|x| x.id == job_id) {
                 f(j);
             }
@@ -281,7 +264,7 @@ impl JobsManager {
         let mut changed = false;
         let mut pid_to_kill = 0u32;
         {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(ctrl) = guard.controls.get(job_id) {
                 ctrl.cancel_flag.store(true, Ordering::SeqCst);
                 pid_to_kill = ctrl.child_pid.load(Ordering::SeqCst);
@@ -308,7 +291,7 @@ impl JobsManager {
         let mut count = 0u32;
         let mut pids = Vec::new();
         {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             for ctrl in guard.controls.values() {
                 ctrl.cancel_flag.store(true, Ordering::SeqCst);
                 let pid = ctrl.child_pid.load(Ordering::SeqCst);
@@ -337,7 +320,7 @@ impl JobsManager {
 
     pub fn clear_finished(&self, app: &AppHandle) {
         {
-            let mut guard = self.inner.lock().unwrap();
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
             let active_ids: std::collections::HashSet<String> = guard
                 .jobs
                 .iter()
@@ -794,16 +777,32 @@ impl JobsManager {
                         });
                     }
                     Ok((code, detail)) => {
-                        self.update_job(app, &job_id, |j| {
-                            j.status = "failed".into();
-                            j.detail = format!("Error ({code})");
-                            j.error = Some(if detail.is_empty() {
-                                format!("El desinstalador devolvió código {code}")
-                            } else {
-                                detail
+                        let still_installed = !app_type.eq_ignore_ascii_case("uwp")
+                            && crate::modules::apps::is_win32_app_still_installed(
+                                &uninstall_string,
+                                &app_name,
+                            );
+                        if !app_type.eq_ignore_ascii_case("uwp") && !still_installed {
+                            crate::modules::hooks::invalidate_cache_internal();
+                            self.update_job(app, &job_id, |j| {
+                                j.status = "completed".into();
+                                j.detail = format!("{app_name} desinstalado");
+                                j.finished_at = Some(now_secs());
                             });
-                            j.finished_at = Some(now_secs());
-                        });
+                        } else {
+                            self.update_job(app, &job_id, |j| {
+                                j.status = "failed".into();
+                                j.detail = format!("Código {code}");
+                                j.error = Some(if detail.is_empty() {
+                                    format!(
+                                        "El desinstalador finalizó con código {code} (cancelado o requiere finalizar manualmente)."
+                                    )
+                                } else {
+                                    detail
+                                });
+                                j.finished_at = Some(now_secs());
+                            });
+                        }
                     }
                     Err(e) if e == "CANCELLED" => {}
                     Err(e) => {

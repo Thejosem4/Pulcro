@@ -1,22 +1,26 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertCircle,
   CheckCircle2,
   Download,
+  ExternalLink,
+  Gamepad2,
   Loader2,
-  PackageCheck,
+  Package,
   RefreshCw,
   Terminal,
   X,
 } from "lucide-react";
 import {
   DevManagerStatus,
-  DevPackageUpdate,
   JobItem,
+  StoreScanResult,
   WingetScanResult,
 } from "../types/ipc";
 import { useJobs } from "../context/JobsContext";
+
+type UpdateChannel = "winget" | "pip" | "npm" | "scoop" | "choco" | "stores";
 
 export default function AppUpdatesTab() {
   const {
@@ -28,17 +32,29 @@ export default function AppUpdatesTab() {
     setDevManagers,
     devUpdates,
     setDevUpdates,
+    storeResult,
+    setStoreResult,
   } = useJobs();
+
+  const [channel, setChannel] = useState<UpdateChannel>("winget");
   const [includeUnknown, setIncludeUnknown] = useState(false);
   const [includePinned, setIncludePinned] = useState(false);
   const [scanningWinget, setScanningWinget] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Extra opcional: gestores de desarrollo (100 % bajo demanda)
   const [detectingDev, setDetectingDev] = useState(false);
   const [scanningDevId, setScanningDevId] = useState<string | null>(null);
+  const [scanningStores, setScanningStores] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  // Mapa rápido del último trabajo por target ("wingetId" o "mgr:pkg")
+  // Detectar gestores instalados una sola vez al abrir la pestaña (sin polling)
+  useEffect(() => {
+    if (devManagers !== null) return;
+    setDetectingDev(true);
+    invoke<DevManagerStatus[]>("detect_dev_managers")
+      .then((list) => setDevManagers(list.filter((m) => m.installed)))
+      .catch(() => setDevManagers([]))
+      .finally(() => setDetectingDev(false));
+  }, [devManagers, setDevManagers]);
+
   const latestJobByTarget = useMemo(() => {
     const map = new Map<string, JobItem>();
     for (const j of snapshot.jobs) {
@@ -90,7 +106,7 @@ export default function AppUpdatesTab() {
     }
   };
 
-  const handleDetectDev = async () => {
+  const handleRedetectDev = async () => {
     setDetectingDev(true);
     setError(null);
     try {
@@ -107,9 +123,14 @@ export default function AppUpdatesTab() {
     setScanningDevId(managerId);
     setError(null);
     try {
-      const list = await invoke<DevPackageUpdate[]>("scan_dev_updates", {
-        manager: managerId,
-      });
+      const list = await invoke<
+        Array<{
+          manager: string;
+          name: string;
+          current_version: string;
+          available_version: string;
+        }>
+      >("scan_dev_updates", { manager: managerId });
       setDevUpdates((prev) => ({ ...prev, [managerId]: list }));
     } catch (err) {
       setError(`Error escaneando ${managerId}: ${String(err)}`);
@@ -124,6 +145,44 @@ export default function AppUpdatesTab() {
       await invoke<string>("upgrade_dev_package", { manager, name });
     } catch (err) {
       setError(`No se pudo encolar ${name}: ${String(err)}`);
+    }
+  };
+
+  const handleUpgradeAllDev = async (manager: string) => {
+    const pkgs = devUpdates[manager] ?? [];
+    for (const pkg of pkgs) {
+      const key = `${manager}:${pkg.name}`;
+      const existing = latestJobByTarget.get(key);
+      if (
+        existing &&
+        (existing.status === "queued" ||
+          existing.status === "running" ||
+          existing.status === "completed")
+      ) {
+        continue;
+      }
+      await handleUpgradeDev(manager, pkg.name);
+    }
+  };
+
+  const handleScanStores = async () => {
+    setScanningStores(true);
+    setError(null);
+    try {
+      const res = await invoke<StoreScanResult>("scan_store_updates");
+      setStoreResult(res);
+    } catch (err) {
+      setError(`Error escaneando tiendas: ${String(err)}`);
+    } finally {
+      setScanningStores(false);
+    }
+  };
+
+  const handleOpenStore = async (store: string) => {
+    try {
+      await invoke("open_store_updates", { store });
+    } catch (err) {
+      setError(String(err));
     }
   };
 
@@ -188,8 +247,11 @@ export default function AppUpdatesTab() {
     );
   };
 
+  const activeDevManager = devManagers?.find((m) => m.id === channel);
+  const activeDevList = devUpdates[channel];
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {error && (
         <div
           className="card flex items-center gap-2.5 text-sm"
@@ -200,224 +262,376 @@ export default function AppUpdatesTab() {
         </div>
       )}
 
-      {/* WinGet principal */}
-      <div className="card space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold">
-              Actualizaciones de aplicaciones (WinGet)
-            </h2>
-            <p className="text-xs opacity-70">
-              Las instalaciones continúan en segundo plano aunque cambies de pestaña o minimices a la bandeja.
-            </p>
+      {/* Selector de flujo de actualización */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setChannel("winget")}
+            className={`btn text-xs ${channel === "winget" ? "btn-primary" : "btn-secondary"}`}
+          >
+            <Package size={14} />
+            <span>WinGet (Windows)</span>
+          </button>
+
+          {devManagers?.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              onClick={() => setChannel(m.id as UpdateChannel)}
+              className={`btn text-xs ${channel === m.id ? "btn-primary" : "btn-secondary"}`}
+            >
+              <Terminal size={14} />
+              <span>{m.id === "pip" ? "Python (pip)" : m.id === "npm" ? "Node (npm)" : m.label}</span>
+            </button>
+          ))}
+
+          <button
+            type="button"
+            onClick={() => setChannel("stores")}
+            className={`btn text-xs ${channel === "stores" ? "btn-primary" : "btn-secondary"}`}
+          >
+            <Gamepad2 size={14} />
+            <span>Tiendas (Steam / Epic)</span>
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={handleRedetectDev}
+          disabled={detectingDev}
+          className="btn btn-ghost text-xs"
+          title="Volver a comprobar qué gestores están instalados en el PATH"
+        >
+          <RefreshCw size={13} className={detectingDev ? "animate-spin" : ""} />
+          <span>{detectingDev ? "Detectando..." : "Redetectar entorno"}</span>
+        </button>
+      </div>
+
+      {/* Apartado 1: WinGet */}
+      {channel === "winget" && (
+        <div className="card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold">
+                Actualizaciones de aplicaciones (WinGet)
+              </h2>
+              <p className="text-xs opacity-70">
+                Las instalaciones continúan en segundo plano aunque cambies de pestaña o minimices a la bandeja.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleScanWinget}
+                disabled={scanningWinget}
+                className="btn btn-primary text-sm"
+              >
+                {scanningWinget ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={15} />
+                )}
+                <span>
+                  {scanningWinget ? "Buscando..." : "Buscar actualizaciones"}
+                </span>
+              </button>
+              {wingetResult && wingetResult.items.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleUpgradeAllWinget}
+                  className="btn btn-secondary text-sm"
+                >
+                  <Download size={15} />
+                  <span>Actualizar todas ({wingetResult.items.length})</span>
+                </button>
+              )}
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
+
+          <div className="flex flex-wrap items-center gap-5 text-xs">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeUnknown}
+                onChange={(e) => setIncludeUnknown(e.target.checked)}
+              />
+              <span>Incluir versiones desconocidas (--include-unknown)</span>
+            </label>
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includePinned}
+                onChange={(e) => setIncludePinned(e.target.checked)}
+              />
+              <span>Incluir paquetes fijados (--include-pinned)</span>
+            </label>
+          </div>
+
+          {!wingetResult ? (
+            <div className="py-6 text-center text-sm opacity-65">
+              Pulsa <strong>Buscar actualizaciones</strong> para comprobar paquetes con WinGet.
+            </div>
+          ) : !wingetResult.winget_available ? (
+            <div className="p-4 rounded-xl border text-sm opacity-80">
+              {wingetResult.message}
+            </div>
+          ) : wingetResult.items.length === 0 ? (
+            <div className="p-4 rounded-xl border flex items-center gap-2.5 text-sm">
+              <CheckCircle2 size={17} style={{ color: "var(--success)" }} />
+              <span>
+                {wingetResult.message ?? "Todas las aplicaciones están actualizadas."}
+              </span>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="table w-full text-sm">
+                <thead>
+                  <tr>
+                    <th>Aplicación</th>
+                    <th>ID del paquete</th>
+                    <th>Actual</th>
+                    <th>Disponible</th>
+                    <th>Origen</th>
+                    <th className="text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {wingetResult.items.map((item) => {
+                    const job = latestJobByTarget.get(item.id);
+                    return (
+                      <tr key={item.id}>
+                        <td className="font-medium">{item.name}</td>
+                        <td className="font-mono text-xs opacity-75">{item.id}</td>
+                        <td>{item.current_version}</td>
+                        <td
+                          className="font-semibold"
+                          style={{ color: "var(--accent)" }}
+                        >
+                          {item.available_version}
+                        </td>
+                        <td className="text-xs opacity-75">{item.source}</td>
+                        <td className="text-right">
+                          {renderJobControl(job, () =>
+                            handleUpgradeOne(item.id, item.name),
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Apartado 2: Gestor de desarrollo seleccionado (pip / npm / scoop / choco) */}
+      {channel !== "winget" && channel !== "stores" && activeDevManager && (
+        <div className="card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold">
+                Paquetes de {activeDevManager.label}
+              </h2>
+              <p className="text-xs opacity-70">
+                Versión detectada: {activeDevManager.version ?? "Disponible"} ·
+                Escaneo y actualización 100 % bajo demanda.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleScanDev(activeDevManager.id)}
+                disabled={scanningDevId === activeDevManager.id}
+                className="btn btn-primary text-sm"
+              >
+                {scanningDevId === activeDevManager.id ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <RefreshCw size={15} />
+                )}
+                <span>
+                  {scanningDevId === activeDevManager.id
+                    ? "Buscando..."
+                    : "Buscar actualizaciones"}
+                </span>
+              </button>
+              {activeDevList && activeDevList.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleUpgradeAllDev(activeDevManager.id)}
+                  className="btn btn-secondary text-sm"
+                >
+                  <Download size={15} />
+                  <span>Actualizar todas ({activeDevList.length})</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {!activeDevList ? (
+            <div className="py-6 text-center text-sm opacity-65">
+              Pulsa <strong>Buscar actualizaciones</strong> para listar paquetes desactualizados en{" "}
+              <strong>{activeDevManager.id}</strong>.
+            </div>
+          ) : activeDevList.length === 0 ? (
+            <div className="p-4 rounded-xl border flex items-center gap-2.5 text-sm">
+              <CheckCircle2 size={17} style={{ color: "var(--success)" }} />
+              <span>Todos los paquetes de {activeDevManager.id} están al día.</span>
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="table w-full text-sm">
+                <thead>
+                  <tr>
+                    <th>Paquete</th>
+                    <th>Versión actual</th>
+                    <th>Disponible</th>
+                    <th className="text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {activeDevList.map((pkg) => {
+                    const key = `${activeDevManager.id}:${pkg.name}`;
+                    const job = latestJobByTarget.get(key);
+                    return (
+                      <tr key={key}>
+                        <td className="font-medium">{pkg.name}</td>
+                        <td>{pkg.current_version}</td>
+                        <td
+                          className="font-semibold"
+                          style={{ color: "var(--accent)" }}
+                        >
+                          {pkg.available_version}
+                        </td>
+                        <td className="text-right">
+                          {renderJobControl(
+                            job,
+                            () => handleUpgradeDev(activeDevManager.id, pkg.name),
+                            true,
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Apartado 3: Tiendas (Steam / Epic Games) */}
+      {channel === "stores" && (
+        <div className="card space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-semibold">
+                Juegos y Tiendas (Steam / Epic Games)
+              </h2>
+              <p className="text-xs opacity-70">
+                Lee manifiestos locales de Steam (`appmanifest_*.acf`) sin procesos residentes y permite abrir el gestor de descargas.
+              </p>
+            </div>
             <button
               type="button"
-              onClick={handleScanWinget}
-              disabled={scanningWinget}
+              onClick={handleScanStores}
+              disabled={scanningStores}
               className="btn btn-primary text-sm"
             >
-              {scanningWinget ? (
+              {scanningStores ? (
                 <Loader2 size={15} className="animate-spin" />
               ) : (
                 <RefreshCw size={15} />
               )}
               <span>
-                {scanningWinget ? "Buscando..." : "Buscar actualizaciones"}
+                {scanningStores ? "Buscando..." : "Buscar actualizaciones"}
               </span>
             </button>
-            {wingetResult && wingetResult.items.length > 0 && (
-              <button
-                type="button"
-                onClick={handleUpgradeAllWinget}
-                className="btn btn-secondary text-sm"
-              >
-                <Download size={15} />
-                <span>Actualizar todas ({wingetResult.items.length})</span>
-              </button>
-            )}
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-5 text-xs">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includeUnknown}
-              onChange={(e) => setIncludeUnknown(e.target.checked)}
-            />
-            <span>Incluir versiones desconocidas (--include-unknown)</span>
-          </label>
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includePinned}
-              onChange={(e) => setIncludePinned(e.target.checked)}
-            />
-            <span>Incluir paquetes fijados (--include-pinned)</span>
-          </label>
-        </div>
-
-        {!wingetResult ? (
-          <div className="py-6 text-center text-sm opacity-65">
-            Pulsa <strong>Buscar actualizaciones</strong> para comprobar paquetes con WinGet.
-          </div>
-        ) : !wingetResult.winget_available ? (
-          <div className="p-4 rounded-xl border text-sm opacity-80">
-            {wingetResult.message}
-          </div>
-        ) : wingetResult.items.length === 0 ? (
-          <div className="p-4 rounded-xl border flex items-center gap-2.5 text-sm">
-            <CheckCircle2 size={17} style={{ color: "var(--success)" }} />
-            <span>
-              {wingetResult.message ?? "Todas las aplicaciones están actualizadas."}
-            </span>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="table w-full text-sm">
-              <thead>
-                <tr>
-                  <th>Aplicación</th>
-                  <th>ID del paquete</th>
-                  <th>Actual</th>
-                  <th>Disponible</th>
-                  <th>Origen</th>
-                  <th className="text-right">Acción</th>
-                </tr>
-              </thead>
-              <tbody>
-                {wingetResult.items.map((item) => {
-                  const job = latestJobByTarget.get(item.id);
-                  return (
-                    <tr key={item.id}>
-                      <td className="font-medium">{item.name}</td>
-                      <td className="font-mono text-xs opacity-75">{item.id}</td>
-                      <td>{item.current_version}</td>
-                      <td
-                        className="font-semibold"
-                        style={{ color: "var(--accent)" }}
-                      >
-                        {item.available_version}
-                      </td>
-                      <td className="text-xs opacity-75">{item.source}</td>
-                      <td className="text-right">
-                        {renderJobControl(job, () =>
-                          handleUpgradeOne(item.id, item.name),
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-
-      {/* Extra opcional para desarrollo */}
-      <div className="card space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold flex items-center gap-2">
-              <Terminal size={16} />
-              <span>Gestores de desarrollo (opcional)</span>
-            </h2>
-            <p className="text-xs opacity-70">
-              Detecta y consulta pip, npm global, Scoop o Chocolatey solo cuando tú lo solicites.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleDetectDev}
-            disabled={detectingDev}
-            className="btn btn-secondary text-sm"
-          >
-            {detectingDev ? (
-              <Loader2 size={15} className="animate-spin" />
-            ) : (
-              <PackageCheck size={15} />
-            )}
-            <span>
-              {devManagers === null ? "Detectar gestores" : "Redetectar gestores"}
-            </span>
-          </button>
-        </div>
-
-        {devManagers !== null && devManagers.length === 0 && (
-          <p className="text-sm opacity-70">
-            No se detectaron gestores de desarrollo (pip, npm, scoop, choco) en el PATH.
-          </p>
-        )}
-
-        {devManagers && devManagers.length > 0 && (
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              {devManagers.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => handleScanDev(m.id)}
-                  disabled={scanningDevId === m.id}
-                  className="btn btn-secondary text-xs"
-                >
-                  {scanningDevId === m.id ? (
-                    <Loader2 size={13} className="animate-spin" />
-                  ) : (
-                    <RefreshCw size={13} />
-                  )}
-                  <span>
-                    Escanear {m.label}
-                    {m.version ? ` (${m.version.split(" ")[0]})` : ""}
-                  </span>
-                </button>
-              ))}
+          {!storeResult ? (
+            <div className="py-6 text-center text-sm opacity-65">
+              Pulsa <strong>Buscar actualizaciones</strong> para comprobar Steam y Epic Games en tu equipo.
             </div>
-
-            {Object.entries(devUpdates).map(([mgr, pkgs]) => (
-              <div
-                key={mgr}
-                className="pt-2 border-t space-y-2"
-                style={{ borderColor: "var(--border)" }}
-              >
-                <div className="text-xs font-semibold uppercase opacity-75">
-                  {mgr} — {pkgs.length} desactualizados
-                </div>
-                {pkgs.length === 0 ? (
-                  <p className="text-xs opacity-70">Todo al día en {mgr}.</p>
-                ) : (
-                  <div className="space-y-1.5">
-                    {pkgs.map((pkg) => {
-                      const key = `${mgr}:${pkg.name}`;
-                      const job = latestJobByTarget.get(key);
-                      return (
-                        <div
-                          key={key}
-                          className="flex items-center justify-between gap-3 px-3 py-2 rounded-xl border text-xs"
-                          style={{ borderColor: "var(--border)" }}
-                        >
-                          <div>
-                            <span className="font-semibold">{pkg.name}</span>{" "}
-                            <span className="opacity-70">
-                              {pkg.current_version} → {pkg.available_version}
-                            </span>
-                          </div>
-                          {renderJobControl(
-                            job,
-                            () => handleUpgradeDev(mgr, pkg.name),
-                            true,
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {storeResult.steam_installed && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenStore("steam")}
+                    className="btn btn-secondary text-xs"
+                  >
+                    <ExternalLink size={13} />
+                    <span>Abrir descargas de Steam</span>
+                  </button>
+                )}
+                {storeResult.epic_installed && (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenStore("epic")}
+                    className="btn btn-secondary text-xs"
+                  >
+                    <ExternalLink size={13} />
+                    <span>Abrir Epic Games Launcher</span>
+                  </button>
+                )}
+                {!storeResult.steam_installed && !storeResult.epic_installed && (
+                  <p className="text-sm opacity-70">
+                    No se detectaron Steam ni Epic Games Launcher instalados.
+                  </p>
                 )}
               </div>
-            ))}
-          </div>
-        )}
-      </div>
+
+              {storeResult.steam_installed &&
+                (storeResult.items.length === 0 ? (
+                  <div className="p-4 rounded-xl border flex items-center gap-2.5 text-sm">
+                    <CheckCircle2 size={17} style={{ color: "var(--success)" }} />
+                    <span>
+                      No hay actualizaciones pendientes marcadas en los manifiestos locales de Steam.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="table w-full text-sm">
+                      <thead>
+                        <tr>
+                          <th>Juego / App</th>
+                          <th>Tienda</th>
+                          <th>Estado</th>
+                          <th className="text-right">Acción</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {storeResult.items.map((item) => (
+                          <tr key={`${item.store}-${item.app_id}`}>
+                            <td className="font-medium">{item.name}</td>
+                            <td className="text-xs opacity-75">{item.store}</td>
+                            <td className="text-xs" style={{ color: "var(--warning)" }}>
+                              {item.status_text}
+                            </td>
+                            <td className="text-right">
+                              <button
+                                type="button"
+                                onClick={() => handleOpenStore(item.store)}
+                                className="btn btn-secondary text-xs px-2.5 py-1"
+                              >
+                                <ExternalLink size={13} />
+                                <span>Actualizar en {item.store}</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

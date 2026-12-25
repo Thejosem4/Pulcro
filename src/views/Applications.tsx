@@ -161,7 +161,7 @@ export default function Applications() {
     });
   };
 
-  const runLeftoverScan = async (names: string[]) => {
+  const runLeftoverScan = async (names: string[], manualTrigger = false) => {
     if (names.length === 0) return;
     setScanningLeftovers(true);
     try {
@@ -170,6 +170,18 @@ export default function Applications() {
       });
       setLeftovers(found);
       setSelectedLeftovers(new Set(found.map((f) => f.path)));
+      if (manualTrigger) {
+        setStatusMsg(
+          found.length > 0
+            ? `Se encontraron ${found.length} carpeta(s) residual(es) para "${names[0]}".`
+            : `No se encontraron carpetas residuales para "${names[0]}" en AppData, LocalAppData ni ProgramData.`,
+        );
+        window.setTimeout(() => {
+          document
+            .getElementById("leftovers-panel")
+            ?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        }, 60);
+      }
     } catch (err) {
       setError(String(err));
     } finally {
@@ -538,7 +550,7 @@ export default function Applications() {
                         <button
                           className="btn btn-ghost btn-sm"
                           title="Buscar restos en AppData y ProgramData"
-                          onClick={() => runLeftoverScan([app.name])}
+                          onClick={() => runLeftoverScan([app.name], true)}
                           disabled={scanningLeftovers}
                         >
                           <FolderSearch size={14} />
@@ -588,7 +600,7 @@ export default function Applications() {
       )}
 
       {/* Escáner de restos */}
-      <div className="card">
+      <div id="leftovers-panel" className="card">
         <div
           style={{
             display: "flex",

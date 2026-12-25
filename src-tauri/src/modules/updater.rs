@@ -2,9 +2,14 @@ use crate::modules::jobs::JobTask;
 use crate::state::AppState;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use std::fs;
 use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use tauri::{AppHandle, State};
+use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+use winreg::RegKey;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -403,4 +408,148 @@ pub fn upgrade_dev_package(
         },
     );
     Ok(job_id)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoreAppItem {
+    pub store: String,
+    pub app_id: String,
+    pub name: String,
+    pub update_pending: bool,
+    pub status_text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct StoreScanResult {
+    pub steam_installed: bool,
+    pub epic_installed: bool,
+    pub items: Vec<StoreAppItem>,
+}
+
+fn extract_vdf_value(line: &str, key: &str) -> Option<String> {
+    let parts: Vec<&str> = line.split('"').collect();
+    // Formato típico VDF: \t"Key"\t\t"Value" -> parts[1] = key, parts[3] = value
+    if parts.len() >= 4 && parts[1].eq_ignore_ascii_case(key) {
+        return Some(parts[3].to_string());
+    }
+    None
+}
+
+fn collect_steam_libraries(steam_root: &Path) -> Vec<PathBuf> {
+    let mut libs = HashSet::new();
+    let main_steamapps = steam_root.join("steamapps");
+    if main_steamapps.is_dir() {
+        libs.insert(main_steamapps.clone());
+    }
+    let vdf = main_steamapps.join("libraryfolders.vdf");
+    if let Ok(content) = fs::read_to_string(&vdf) {
+        for line in content.lines() {
+            if let Some(p) = extract_vdf_value(line, "path") {
+                let candidate = PathBuf::from(p.replace("\\\\", "\\")).join("steamapps");
+                if candidate.is_dir() {
+                    libs.insert(candidate);
+                }
+            }
+        }
+    }
+    libs.into_iter().collect()
+}
+
+#[tauri::command]
+pub async fn scan_store_updates() -> Result<StoreScanResult, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        let hklm = RegKey::predef(HKEY_LOCAL_MACHINE);
+
+        let steam_path = hkcu
+            .open_subkey_with_flags(r"Software\Valve\Steam", KEY_READ)
+            .ok()
+            .and_then(|k| k.get_value::<String, _>("SteamPath").ok())
+            .or_else(|| {
+                hklm.open_subkey_with_flags(r"SOFTWARE\WOW6432Node\Valve\Steam", KEY_READ)
+                    .ok()
+                    .and_then(|k| k.get_value::<String, _>("InstallPath").ok())
+            });
+
+        let epic_installed = hklm
+            .open_subkey_with_flags(
+                r"SOFTWARE\WOW6432Node\Epic Games\EpicGamesLauncher",
+                KEY_READ,
+            )
+            .is_ok()
+            || hklm
+                .open_subkey_with_flags(r"SOFTWARE\Epic Games\EpicGamesLauncher", KEY_READ)
+                .is_ok();
+
+        let mut items = Vec::new();
+        let steam_installed = steam_path.as_ref().is_some_and(|p| Path::new(p).exists());
+
+        if let Some(ref sp) = steam_path {
+            for lib in collect_steam_libraries(Path::new(sp)) {
+                let Ok(entries) = fs::read_dir(&lib) else {
+                    continue;
+                };
+                for entry in entries.flatten() {
+                    let path = entry.path();
+                    let fname = entry.file_name().to_string_lossy().to_lowercase();
+                    if !fname.starts_with("appmanifest_") || !fname.ends_with(".acf") {
+                        continue;
+                    }
+                    let Ok(raw) = fs::read_to_string(&path) else {
+                        continue;
+                    };
+                    let mut app_id = String::new();
+                    let mut name = String::new();
+                    let mut flags: u32 = 0;
+                    for line in raw.lines() {
+                        if let Some(v) = extract_vdf_value(line, "appid") {
+                            app_id = v;
+                        } else if let Some(v) = extract_vdf_value(line, "name") {
+                            name = v;
+                        } else if let Some(v) = extract_vdf_value(line, "StateFlags") {
+                            flags = v.parse::<u32>().unwrap_or(0);
+                        }
+                    }
+                    if app_id.is_empty() || name.is_empty() {
+                        continue;
+                    }
+                    // En Steam StateFlags: bit 2 (2) o 256/512/1024 indican actualización/descarga requerida o en curso
+                    let update_pending = (flags & (2 | 256 | 512 | 1024)) != 0;
+                    if update_pending {
+                        items.push(StoreAppItem {
+                            store: "Steam".into(),
+                            app_id,
+                            name,
+                            update_pending: true,
+                            status_text: "Actualización pendiente en Steam".into(),
+                        });
+                    }
+                }
+            }
+        }
+
+        items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(StoreScanResult {
+            steam_installed,
+            epic_installed,
+            items,
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn open_store_updates(store: String) -> Result<(), String> {
+    let target = match store.to_lowercase().as_str() {
+        "steam" => "steam://open/downloads",
+        "epic" | "epic games" => "com.epicgames.launcher://store",
+        _ => return Err("Tienda no soportada".into()),
+    };
+    Command::new("cmd.exe")
+        .args(["/C", "start", "", target])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir {store}: {e}"))?;
+    Ok(())
 }

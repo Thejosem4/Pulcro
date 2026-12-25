@@ -331,3 +331,48 @@ pub fn toggle_startup_item(id: String, enable: bool) -> Result<bool, String> {
 
     Ok(enable)
 }
+
+const PULCRO_AUTOSTART_NAME: &str = "Pulcro Suite";
+
+#[tauri::command]
+pub fn get_autostart_enabled() -> Result<bool, String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let Ok(run_key) = hkcu.open_subkey_with_flags(RUN_SUBKEY, KEY_READ) else {
+        return Ok(false);
+    };
+    let val: Result<String, _> = run_key.get_value(PULCRO_AUTOSTART_NAME);
+    if val.is_err() {
+        return Ok(false);
+    }
+    let approved = read_approved_map(&hkcu, APPROVED_RUN);
+    let is_approved = approved
+        .get(&PULCRO_AUTOSTART_NAME.to_lowercase())
+        .copied()
+        .unwrap_or(true);
+    Ok(is_approved)
+}
+
+#[tauri::command]
+pub fn set_autostart_enabled(enabled: bool) -> Result<bool, String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if enabled {
+        let exe = std::env::current_exe()
+            .map_err(|e| format!("No se pudo obtener la ruta del ejecutable: {e}"))?;
+        let cmd = format!("\"{}\" --minimized", exe.to_string_lossy());
+        let (run_key, _) = hkcu
+            .create_subkey(RUN_SUBKEY)
+            .map_err(|e| format!("No se pudo abrir Run en el Registro: {e}"))?;
+        run_key
+            .set_value(PULCRO_AUTOSTART_NAME, &cmd)
+            .map_err(|e| format!("No se pudo guardar la clave de inicio: {e}"))?;
+        let _ = set_approved_state(&hkcu, APPROVED_RUN, PULCRO_AUTOSTART_NAME, true);
+        Ok(true)
+    } else {
+        if let Ok(run_key) =
+            hkcu.open_subkey_with_flags(RUN_SUBKEY, winreg::enums::KEY_SET_VALUE)
+        {
+            let _ = run_key.delete_value(PULCRO_AUTOSTART_NAME);
+        }
+        Ok(false)
+    }
+}

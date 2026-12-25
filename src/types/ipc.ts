@@ -296,3 +296,17 @@ export interface JobsSnapshot {
   queued_count: number;
   completed_count: number;
 }
+
+export interface StoreAppItem {
+  store: "Steam" | "Epic Games";
+  app_id: string;
+  name: string;
+  update_pending: boolean;
+  status_text: string;
+}
+
+export interface StoreScanResult {
+  steam_installed: boolean;
+  epic_installed: boolean;
+  items: StoreAppItem[];
+}
