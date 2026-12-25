@@ -165,7 +165,11 @@ export default function App() {
   return (
     <JobsProvider onNavigate={setActiveView}>
       <div className="app-shell">
-        <Sidebar activeView={activeView} onSelect={setActiveView} />
+        <Sidebar
+          activeView={activeView}
+          onSelect={setActiveView}
+          isAdmin={isAdmin}
+        />
         <main className="app-content">{renderView()}</main>
         <JobsDrawer />
       </div>

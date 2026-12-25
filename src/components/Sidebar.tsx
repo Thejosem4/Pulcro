@@ -1,10 +1,12 @@
-import React from "react";
+import React, { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import {
   Home,
   Activity,
   Cpu,
   Trash2,
   ShieldCheck,
+  ShieldAlert,
   Package,
   Rocket,
   LayoutGrid,
@@ -22,6 +24,7 @@ import type { ViewId } from "../types/ipc";
 interface SidebarProps {
   activeView: ViewId;
   onSelect: (view: ViewId) => void;
+  isAdmin?: boolean;
 }
 
 interface NavItem {
@@ -69,7 +72,22 @@ const FOOTER_ITEMS: NavItem[] = [
   { id: "about", label: "Acerca de", icon: Info },
 ];
 
-export default function Sidebar({ activeView, onSelect }: SidebarProps) {
+export default function Sidebar({
+  activeView,
+  onSelect,
+  isAdmin = true,
+}: SidebarProps) {
+  const [elevating, setElevating] = useState(false);
+
+  const handleElevate = async () => {
+    setElevating(true);
+    try {
+      await invoke("elevate_self");
+    } catch {
+      setElevating(false);
+    }
+  };
+
   return (
     <aside className="sidebar" aria-label="Navegación principal">
       {/* Marca */}
@@ -109,6 +127,26 @@ export default function Sidebar({ activeView, onSelect }: SidebarProps) {
           <Lock size={11} strokeWidth={2.4} />
           <span>Sin telemetría · 100% local</span>
         </div>
+
+        {!isAdmin && (
+          <button
+            type="button"
+            onClick={handleElevate}
+            disabled={elevating}
+            className="mt-2 w-full flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-colors cursor-pointer"
+            style={{
+              backgroundColor: "var(--accent-amber-soft)",
+              color: "var(--accent-amber)",
+              border: "1px solid rgba(245, 158, 11, 0.35)",
+            }}
+            title="Relanzar Pulcro Suite con privilegios de Administrador (UAC)"
+          >
+            <ShieldAlert size={12} />
+            <span>
+              {elevating ? "Solicitando UAC..." : "Elevar a Administrador"}
+            </span>
+          </button>
+        )}
       </div>
 
       {/* Secciones principales */}

@@ -126,6 +126,12 @@ export interface LeftoverItem {
   size_bytes: number;
 }
 
+export interface DeleteLeftoversResult {
+  freed_bytes: number;
+  deleted_paths: string[];
+  failed_paths: string[];
+}
+
 // --- Agente 3: Privacidad y Arranque ---
 export interface PrivacyItem {
   id: string;

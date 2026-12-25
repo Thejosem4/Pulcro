@@ -14,7 +14,12 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { InstalledApp, JobItem, LeftoverItem } from "../types/ipc";
+import {
+  DeleteLeftoversResult,
+  InstalledApp,
+  JobItem,
+  LeftoverItem,
+} from "../types/ipc";
 import { useJobs } from "../context/JobsContext";
 import AppUpdatesTab from "../components/AppUpdatesTab";
 
@@ -248,12 +253,26 @@ export default function Applications() {
     setDeletingLeftovers(true);
     setError(null);
     try {
-      const freed = await invoke<number>("delete_leftovers", { paths });
-      setLeftovers((prev) => prev.filter((item) => !selectedLeftovers.has(item.path)));
-      setSelectedLeftovers(new Set());
-      setStatusMsg(
-        `Restos eliminados: se liberaron ${formatBytes(freed)} de forma segura.`,
-      );
+      const res = await invoke<DeleteLeftoversResult>("delete_leftovers", {
+        paths,
+      });
+      const deletedSet = new Set(res.deleted_paths);
+      setLeftovers((prev) => prev.filter((item) => !deletedSet.has(item.path)));
+      setSelectedLeftovers((prev) => {
+        const next = new Set(prev);
+        deletedSet.forEach((p) => next.delete(p));
+        return next;
+      });
+      if (res.deleted_paths.length > 0) {
+        setStatusMsg(
+          `Restos eliminados: ${res.deleted_paths.length} carpeta(s) borrada(s), se liberaron ${formatBytes(res.freed_bytes)}.`,
+        );
+      }
+      if (res.failed_paths.length > 0) {
+        setError(
+          `No se pudieron eliminar ${res.failed_paths.length} carpeta(s) (en uso o requieren permisos de Administrador): ${res.failed_paths[0]}`,
+        );
+      }
     } catch (err) {
       setError(String(err));
     } finally {

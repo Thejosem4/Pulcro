@@ -4,7 +4,7 @@ mod modules;
 mod state;
 
 use state::{config_dir, load_config, save_config_to_disk, AppConfig, AppState};
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -37,9 +37,53 @@ fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<(), Stri
     Ok(())
 }
 
+static INSTANCE_MUTEX_HANDLE: AtomicUsize = AtomicUsize::new(0);
+
 #[tauri::command]
 fn check_is_admin() -> bool {
     is_process_elevated()
+}
+
+#[tauri::command]
+fn elevate_self(app: tauri::AppHandle) -> Result<(), String> {
+    if is_process_elevated() {
+        return Ok(());
+    }
+
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("No se pudo obtener el ejecutable actual: {e}"))?;
+
+    // Liberar el mutex de instancia única para que el nuevo proceso elevado pueda iniciar
+    let raw_handle = INSTANCE_MUTEX_HANDLE.swap(0, Ordering::SeqCst);
+    if raw_handle != 0 {
+        unsafe {
+            let _ = CloseHandle(HANDLE(raw_handle as *mut _));
+        }
+    }
+
+    let op: Vec<u16> = "runas\0".encode_utf16().collect();
+    let target: Vec<u16> = format!("{}\0", exe.to_string_lossy()).encode_utf16().collect();
+    let res = unsafe {
+        ShellExecuteW(
+            None,
+            PCWSTR(op.as_ptr()),
+            PCWSTR(target.as_ptr()),
+            PCWSTR::null(),
+            PCWSTR::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+
+    if (res.0 as isize) <= 32 {
+        // Usuario canceló UAC o falló: recuperar el mutex y continuar en la sesión actual
+        if let Some(h) = acquire_single_instance_mutex() {
+            INSTANCE_MUTEX_HANDLE.store(h.0 as usize, Ordering::SeqCst);
+        }
+        return Err("No se pudo elevar a Administrador (UAC cancelado o bloqueado).".into());
+    }
+
+    app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
@@ -98,10 +142,11 @@ fn acquire_single_instance_mutex() -> Option<HANDLE> {
 }
 
 fn main() {
-    let _instance_guard = match acquire_single_instance_mutex() {
+    let instance_guard = match acquire_single_instance_mutex() {
         Some(h) => h,
         None => return,
     };
+    INSTANCE_MUTEX_HANDLE.store(instance_guard.0 as usize, Ordering::SeqCst);
 
     let start_minimized = std::env::args().any(|a| a == "--minimized");
     let initial_config = load_config();
@@ -223,6 +268,7 @@ fn main() {
             get_config,
             save_config,
             check_is_admin,
+            elevate_self,
             open_config_folder,
             // Agente 1: Monitorización
             modules::telemetry::get_system_info,

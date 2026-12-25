@@ -375,11 +375,23 @@ export default function Settings({
               </p>
             </div>
           </div>
-          <span
-            className={`badge ${isAdmin ? "badge-emerald" : "badge-amber"}`}
-          >
-            {isAdmin ? "Administrador" : "Usuario estándar"}
-          </span>
+          <div className="flex items-center gap-2">
+            <span
+              className={`badge ${isAdmin ? "badge-emerald" : "badge-amber"}`}
+            >
+              {isAdmin ? "Administrador" : "Usuario estándar"}
+            </span>
+            {!isAdmin && (
+              <button
+                type="button"
+                onClick={() => void invoke("elevate_self").catch(() => {})}
+                className="btn btn-primary btn-sm"
+              >
+                <ShieldCheck size={14} />
+                <span>Elevar ahora (UAC)</span>
+              </button>
+            )}
+          </div>
         </div>
 
         <div

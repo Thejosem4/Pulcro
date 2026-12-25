@@ -35,6 +35,13 @@ pub struct LeftoverItem {
     pub size_bytes: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DeleteLeftoversResult {
+    pub freed_bytes: u64,
+    pub deleted_paths: Vec<String>,
+    pub failed_paths: Vec<String>,
+}
+
 const BLOATWARE_PATTERNS: &[&str] = &[
     "microsoft.549981c3f5f10", // Cortana
     "microsoft.bingnews",
@@ -569,18 +576,74 @@ pub fn scan_leftovers(app_names: Vec<String>) -> Result<Vec<LeftoverItem>, Strin
     Ok(items)
 }
 
+fn remove_path_best_effort(path: &Path) -> Result<u64, String> {
+    if path.is_file() {
+        let size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
+        if let Ok(meta) = fs::metadata(path) {
+            let mut perms = meta.permissions();
+            if perms.readonly() {
+                perms.set_readonly(false);
+                let _ = fs::set_permissions(path, perms);
+            }
+        }
+        fs::remove_file(path).map_err(|e| e.to_string())?;
+        return Ok(size);
+    }
+
+    let size_before = folder_size(path);
+    if fs::remove_dir_all(path).is_ok() && !path.exists() {
+        return Ok(size_before);
+    }
+
+    // Fallback: quitar atributo readonly y borrar elemento a elemento para limpiar todo lo posible
+    for entry in WalkDir::new(path).contents_first(true).into_iter().flatten() {
+        let p = entry.path();
+        if let Ok(meta) = fs::metadata(p) {
+            let mut perms = meta.permissions();
+            if perms.readonly() {
+                perms.set_readonly(false);
+                let _ = fs::set_permissions(p, perms);
+            }
+        }
+        if p.is_file() {
+            let _ = fs::remove_file(p);
+        } else if p.is_dir() {
+            let _ = fs::remove_dir(p);
+        }
+    }
+
+    if !path.exists() {
+        Ok(size_before)
+    } else {
+        let remaining = folder_size(path);
+        let freed = size_before.saturating_sub(remaining);
+        if let Err(err) = fs::remove_dir_all(path) {
+            Err(format!("{err} (liberados parcialmente {freed} bytes)"))
+        } else {
+            Ok(size_before)
+        }
+    }
+}
+
 #[tauri::command]
-pub fn delete_leftovers(paths: Vec<String>) -> Result<u64, String> {
+pub fn delete_leftovers(paths: Vec<String>) -> Result<DeleteLeftoversResult, String> {
     let allowed_roots: Vec<PathBuf> = allowed_leftover_roots()
         .into_iter()
         .filter_map(|p| fs::canonicalize(p).ok())
         .collect();
 
     let mut freed_bytes = 0u64;
+    let mut deleted_paths = Vec::new();
+    let mut failed_paths = Vec::new();
 
     for raw in paths {
         let p = PathBuf::from(&raw);
         let Ok(canon) = fs::canonicalize(&p) else {
+            if !p.exists() {
+                deleted_paths.push(raw);
+            } else {
+                failed_paths.push(format!("{raw}: No se pudo resolver la ruta"));
+            }
             continue;
         };
 
@@ -589,27 +652,31 @@ pub fn delete_leftovers(paths: Vec<String>) -> Result<u64, String> {
             .iter()
             .any(|root| canon.starts_with(root) && canon != *root);
         if !is_safe {
+            failed_paths.push(format!("{raw}: Ruta fuera de los directorios permitidos"));
             continue;
         }
 
         if let Some(name) = canon.file_name().map(|n| n.to_string_lossy().to_lowercase()) {
             if is_protected_dir(&name) {
+                failed_paths.push(format!("{raw}: Carpeta protegida del sistema"));
                 continue;
             }
         }
 
-        if canon.is_dir() {
-            let size = folder_size(&canon);
-            if fs::remove_dir_all(&canon).is_ok() {
-                freed_bytes = freed_bytes.saturating_add(size);
+        match remove_path_best_effort(&canon) {
+            Ok(freed) => {
+                freed_bytes = freed_bytes.saturating_add(freed);
+                deleted_paths.push(raw);
             }
-        } else if canon.is_file() {
-            let size = fs::metadata(&canon).map(|m| m.len()).unwrap_or(0);
-            if fs::remove_file(&canon).is_ok() {
-                freed_bytes = freed_bytes.saturating_add(size);
+            Err(reason) => {
+                failed_paths.push(format!("{raw}: {reason}"));
             }
         }
     }
 
-    Ok(freed_bytes)
+    Ok(DeleteLeftoversResult {
+        freed_bytes,
+        deleted_paths,
+        failed_paths,
+    })
 }
