@@ -26,6 +26,7 @@ pub struct InstalledApp {
     pub uninstall_string: String,
     pub size_kb: u64,
     pub is_bloatware_suggested: bool,
+    pub icon_data_url: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -101,7 +102,11 @@ fn read_reg_u32(key: &RegKey, name: &str) -> u32 {
     key.get_value::<u32, _>(name).unwrap_or(0)
 }
 
-fn collect_win32_from_hive(hive: winreg::HKEY, subkey_path: &str, out: &mut Vec<InstalledApp>) {
+fn collect_win32_from_hive(
+    hive: winreg::HKEY,
+    subkey_path: &str,
+    out: &mut Vec<(InstalledApp, String)>,
+) {
     let root = RegKey::predef(hive);
     let Ok(uninstall) = root.open_subkey_with_flags(subkey_path, KEY_READ) else {
         return;
@@ -146,19 +151,41 @@ fn collect_win32_from_hive(hive: winreg::HKEY, subkey_path: &str, out: &mut Vec<
         let publisher = read_reg_string(&app_key, "Publisher");
         let version = read_reg_string(&app_key, "DisplayVersion");
         let install_location = read_reg_string(&app_key, "InstallLocation");
+        let display_icon = read_reg_string(&app_key, "DisplayIcon");
         let size_kb = read_reg_u32(&app_key, "EstimatedSize") as u64;
 
-        out.push(InstalledApp {
-            id: format!("win32:{}", sub_name),
-            name,
-            publisher,
-            version,
-            app_type: "win32".to_string(),
-            install_location,
-            uninstall_string,
-            size_kb,
-            is_bloatware_suggested: false,
-        });
+        let icon_spec = if !display_icon.is_empty() {
+            display_icon
+        } else {
+            let trimmed = uninstall_string.trim();
+            let exe = if let Some(rest) = trimmed.strip_prefix('"') {
+                rest.split('"').next().unwrap_or("").to_string()
+            } else {
+                trimmed.split_whitespace().next().unwrap_or("").to_string()
+            };
+            let low = exe.to_lowercase();
+            if low.ends_with("msiexec.exe") || low == "msiexec" || low.ends_with("cmd.exe") {
+                String::new()
+            } else {
+                exe
+            }
+        };
+
+        out.push((
+            InstalledApp {
+                id: format!("win32:{}", sub_name),
+                name,
+                publisher,
+                version,
+                app_type: "win32".to_string(),
+                install_location,
+                uninstall_string,
+                size_kb,
+                is_bloatware_suggested: false,
+                icon_data_url: None,
+            },
+            icon_spec,
+        ));
     }
 }
 
@@ -168,12 +195,16 @@ struct AppxRaw {
     name: Option<String>,
     #[serde(rename = "PackageFullName")]
     package_full_name: Option<String>,
+    #[serde(rename = "DisplayName")]
+    display_name: Option<String>,
     #[serde(rename = "Publisher")]
     publisher: Option<String>,
     #[serde(rename = "Version")]
     version: Option<String>,
     #[serde(rename = "InstallLocation")]
     install_location: Option<String>,
+    #[serde(rename = "LogoPath")]
+    logo_path: Option<String>,
 }
 
 fn clean_publisher(raw: &str) -> String {
@@ -190,8 +221,71 @@ fn clean_publisher(raw: &str) -> String {
     trimmed.to_string()
 }
 
+fn resolve_uwp_logo(install_location: &str, rel_logo: &str) -> Option<String> {
+    if install_location.is_empty() || rel_logo.is_empty() {
+        return None;
+    }
+    let clean_rel = rel_logo.trim().replace('/', "\\");
+    let direct = Path::new(install_location).join(&clean_rel);
+    if let Some(url) = crate::modules::hooks::png_file_to_data_url(&direct) {
+        return Some(url);
+    }
+    // Buscar variantes .scale-100.png / .scale-125.png / .scale-150.png / .scale-200.png
+    let stem = direct.file_stem()?.to_str()?;
+    let parent = direct.parent()?;
+    for suffix in [
+        ".scale-100.png",
+        ".scale-125.png",
+        ".scale-150.png",
+        ".scale-200.png",
+        ".targetsize-48.png",
+        ".targetsize-32.png",
+    ] {
+        let candidate = parent.join(format!("{stem}{suffix}"));
+        if let Some(url) = crate::modules::hooks::png_file_to_data_url(&candidate) {
+            return Some(url);
+        }
+    }
+    None
+}
+
 fn collect_uwp_apps() -> Vec<InstalledApp> {
-    let script = "Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' } | Select-Object Name, PackageFullName, Publisher, Version, InstallLocation | ConvertTo-Json -Compress";
+    let script = r#"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$startMap = @{}
+try {
+    foreach ($sa in (Get-StartApps)) {
+        if ($sa.AppID -match '^([^!]+)!') {
+            $fam = $matches[1]
+            if (-not $startMap.ContainsKey($fam)) { $startMap[$fam] = $sa.Name }
+        }
+    }
+} catch {}
+Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne 'System' } | ForEach-Object {
+    $disp = $startMap[$_.PackageFamilyName]
+    $logo = ''
+    try {
+        $manifest = Join-Path $_.InstallLocation 'AppxManifest.xml'
+        if (Test-Path $manifest) {
+            [xml]$xml = Get-Content -Path $manifest -Raw -ErrorAction SilentlyContinue
+            $logo = [string]$xml.Package.Properties.Logo
+            if (-not $disp) {
+                $dn = [string]$xml.Package.Properties.DisplayName
+                if ($dn -and -not $dn.StartsWith('ms-resource:')) { $disp = $dn }
+            }
+        }
+    } catch {}
+    [PSCustomObject]@{
+        Name = $_.Name
+        PackageFullName = $_.PackageFullName
+        DisplayName = $disp
+        Publisher = $_.Publisher
+        Version = $_.Version
+        InstallLocation = $_.InstallLocation
+        LogoPath = $logo
+    }
+} | ConvertTo-Json -Compress
+"#;
     let output = Command::new("powershell")
         .args([
             "-NoProfile",
@@ -227,26 +321,32 @@ fn collect_uwp_apps() -> Vec<InstalledApp> {
     };
 
     raw_list
-        .into_iter()
+        .into_par_iter()
         .filter_map(|item| {
             let pkg_name = item.name?.trim().to_string();
             let full_name = item.package_full_name?.trim().to_string();
             if pkg_name.is_empty() || full_name.is_empty() {
                 return None;
             }
-            let display_name = pkg_name
-                .split('.')
-                .last()
-                .unwrap_or(&pkg_name)
-                .to_string();
-            let nice_name = if display_name.len() >= 3 {
-                format!("{} ({})", display_name, pkg_name)
-            } else {
-                pkg_name.clone()
-            };
+            let nice_name = item
+                .display_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && !s.starts_with("ms-resource:"))
+                .map(|s| s.to_string())
+                .unwrap_or_else(|| {
+                    let tail = pkg_name.split('.').last().unwrap_or(&pkg_name);
+                    if tail.len() >= 3 {
+                        tail.to_string()
+                    } else {
+                        pkg_name.clone()
+                    }
+                });
             let publisher = clean_publisher(item.publisher.as_deref().unwrap_or(""));
             let version = item.version.unwrap_or_default();
             let install_location = item.install_location.unwrap_or_default();
+            let logo_rel = item.logo_path.unwrap_or_default();
+            let icon_data_url = resolve_uwp_logo(&install_location, &logo_rel);
             let bloat = is_bloatware(&pkg_name, &nice_name);
 
             Some(InstalledApp {
@@ -259,43 +359,59 @@ fn collect_uwp_apps() -> Vec<InstalledApp> {
                 uninstall_string: full_name,
                 size_kb: 0,
                 is_bloatware_suggested: bloat,
+                icon_data_url,
             })
         })
         .collect()
 }
 
 #[tauri::command]
-pub fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
-    let mut apps = Vec::new();
+pub async fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut win32_raw: Vec<(InstalledApp, String)> = Vec::new();
 
-    collect_win32_from_hive(
-        HKEY_LOCAL_MACHINE,
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        &mut apps,
-    );
-    collect_win32_from_hive(
-        HKEY_LOCAL_MACHINE,
-        r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-        &mut apps,
-    );
-    collect_win32_from_hive(
-        HKEY_CURRENT_USER,
-        r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
-        &mut apps,
-    );
+        collect_win32_from_hive(
+            HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            &mut win32_raw,
+        );
+        collect_win32_from_hive(
+            HKEY_LOCAL_MACHINE,
+            r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+            &mut win32_raw,
+        );
+        collect_win32_from_hive(
+            HKEY_CURRENT_USER,
+            r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+            &mut win32_raw,
+        );
 
-    // Deduplicar entradas Win32 por nombre + versión
-    let mut seen = HashSet::new();
-    apps.retain(|a| {
-        let key = format!("{}|{}", a.name.to_lowercase(), a.version.to_lowercase());
-        seen.insert(key)
-    });
+        // Deduplicar entradas Win32 por nombre + versión
+        let mut seen = HashSet::new();
+        win32_raw.retain(|(a, _)| {
+            let key = format!("{}|{}", a.name.to_lowercase(), a.version.to_lowercase());
+            seen.insert(key)
+        });
 
-    // Añadir apps UWP
-    apps.extend(collect_uwp_apps());
+        let mut apps: Vec<InstalledApp> = win32_raw
+            .into_par_iter()
+            .map(|(mut app, icon_spec)| {
+                if !icon_spec.is_empty() {
+                    app.icon_data_url =
+                        crate::modules::hooks::extract_icon_from_spec(&icon_spec, 32);
+                }
+                app
+            })
+            .collect();
 
-    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-    Ok(apps)
+        // Añadir apps UWP (con nombres reales de Get-StartApps y logos del manifiesto)
+        apps.extend(collect_uwp_apps());
+
+        apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(apps)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Comprueba si una aplicación Win32 sigue registrada en HKLM/WOW6432Node/HKCU Uninstall.
@@ -319,7 +435,7 @@ pub fn is_win32_app_still_installed(uninstall_string: &str, app_name: &str) -> b
 
     let target_cmd = uninstall_string.trim().to_lowercase();
     let target_name = app_name.trim().to_lowercase();
-    apps.iter().any(|a| {
+    apps.iter().any(|(a, _)| {
         (!target_cmd.is_empty() && a.uninstall_string.trim().to_lowercase() == target_cmd)
             || (!target_name.is_empty() && a.name.trim().to_lowercase() == target_name)
     })

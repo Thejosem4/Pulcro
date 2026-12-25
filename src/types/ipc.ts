@@ -118,6 +118,7 @@ export interface InstalledApp {
   uninstall_string: string;
   size_kb: number;
   is_bloatware_suggested: boolean;
+  icon_data_url?: string | null;
 }
 
 export interface LeftoverItem {

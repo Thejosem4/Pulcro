@@ -364,98 +364,106 @@ fn clean_dir_contents(root: &Path) -> (u64, u64, u64) {
 }
 
 #[tauri::command]
-pub fn scan_junk() -> Result<Vec<CleanerCategory>, String> {
-    let specs = build_category_specs();
+pub async fn scan_junk() -> Result<Vec<CleanerCategory>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let specs = build_category_specs();
 
-    let categories: Vec<CleanerCategory> = specs
-        .into_par_iter()
-        .map(|spec| {
-            let (size_bytes, file_count) = spec
-                .targets
-                .par_iter()
-                .map(|target| match target {
-                    ScanTarget::Dir(path) => scan_dir_stats(path),
-                    ScanTarget::Files(files) => files.iter().fold((0u64, 0u64), |(s, c), f| {
-                        let len = fs::metadata(f).map(|m| m.len()).unwrap_or(0);
-                        (s.saturating_add(len), c.saturating_add(1))
-                    }),
-                    ScanTarget::RecycleBin => query_recycle_bin(),
-                })
-                .reduce(|| (0u64, 0u64), |(s1, c1), (s2, c2)| (s1 + s2, c1 + c2));
+        let categories: Vec<CleanerCategory> = specs
+            .into_par_iter()
+            .map(|spec| {
+                let (size_bytes, file_count) = spec
+                    .targets
+                    .par_iter()
+                    .map(|target| match target {
+                        ScanTarget::Dir(path) => scan_dir_stats(path),
+                        ScanTarget::Files(files) => files.iter().fold((0u64, 0u64), |(s, c), f| {
+                            let len = fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+                            (s.saturating_add(len), c.saturating_add(1))
+                        }),
+                        ScanTarget::RecycleBin => query_recycle_bin(),
+                    })
+                    .reduce(|| (0u64, 0u64), |(s1, c1), (s2, c2)| (s1 + s2, c1 + c2));
 
-            CleanerCategory {
-                id: spec.id.to_string(),
-                name: spec.name.to_string(),
-                description: spec.description.to_string(),
-                recommended: spec.recommended,
-                size_bytes,
-                file_count,
-            }
-        })
-        .collect();
+                CleanerCategory {
+                    id: spec.id.to_string(),
+                    name: spec.name.to_string(),
+                    description: spec.description.to_string(),
+                    recommended: spec.recommended,
+                    size_bytes,
+                    file_count,
+                }
+            })
+            .collect();
 
-    Ok(categories)
+        Ok(categories)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn clean_junk(category_ids: Vec<String>) -> Result<CleanerResult, String> {
-    let specs = build_category_specs();
-    let selected: Vec<CategorySpec> = specs
-        .into_iter()
-        .filter(|s| category_ids.iter().any(|id| id == s.id))
-        .collect();
+pub async fn clean_junk(category_ids: Vec<String>) -> Result<CleanerResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let specs = build_category_specs();
+        let selected: Vec<CategorySpec> = specs
+            .into_iter()
+            .filter(|s| category_ids.iter().any(|id| id == s.id))
+            .collect();
 
-    let results: Vec<(u64, u64, u64, Vec<String>)> = selected
-        .into_par_iter()
-        .map(|spec| {
-            let mut freed = 0u64;
-            let mut deleted = 0u64;
-            let mut skipped = 0u64;
-            let mut errors = Vec::new();
+        let results: Vec<(u64, u64, u64, Vec<String>)> = selected
+            .into_par_iter()
+            .map(|spec| {
+                let mut freed = 0u64;
+                let mut deleted = 0u64;
+                let mut skipped = 0u64;
+                let mut errors = Vec::new();
 
-            for target in &spec.targets {
-                match target {
-                    ScanTarget::Dir(path) => {
-                        let (f, d, s) = clean_dir_contents(path);
-                        freed = freed.saturating_add(f);
-                        deleted = deleted.saturating_add(d);
-                        skipped = skipped.saturating_add(s);
-                    }
-                    ScanTarget::Files(files) => {
-                        for file in files {
-                            let (f, d, s) = clean_single_file(file);
+                for target in &spec.targets {
+                    match target {
+                        ScanTarget::Dir(path) => {
+                            let (f, d, s) = clean_dir_contents(path);
                             freed = freed.saturating_add(f);
                             deleted = deleted.saturating_add(d);
                             skipped = skipped.saturating_add(s);
                         }
-                    }
-                    ScanTarget::RecycleBin => match empty_recycle_bin() {
-                        Ok((f, d)) => {
-                            freed = freed.saturating_add(f);
-                            deleted = deleted.saturating_add(d);
+                        ScanTarget::Files(files) => {
+                            for file in files {
+                                let (f, d, s) = clean_single_file(file);
+                                freed = freed.saturating_add(f);
+                                deleted = deleted.saturating_add(d);
+                                skipped = skipped.saturating_add(s);
+                            }
                         }
-                        Err(e) => errors.push(e),
-                    },
+                        ScanTarget::RecycleBin => match empty_recycle_bin() {
+                            Ok((f, d)) => {
+                                freed = freed.saturating_add(f);
+                                deleted = deleted.saturating_add(d);
+                            }
+                            Err(e) => errors.push(e),
+                        },
+                    }
                 }
-            }
 
-            (freed, deleted, skipped, errors)
-        })
-        .collect();
+                (freed, deleted, skipped, errors)
+            })
+            .collect();
 
-    let mut total = CleanerResult {
-        freed_bytes: 0,
-        deleted_files: 0,
-        skipped_files: 0,
-        errors: Vec::new(),
-    };
+        let mut total = CleanerResult {
+            freed_bytes: 0,
+            deleted_files: 0,
+            skipped_files: 0,
+            errors: Vec::new(),
+        };
 
-    for (f, d, s, e) in results {
-        total.freed_bytes = total.freed_bytes.saturating_add(f);
-        total.deleted_files = total.deleted_files.saturating_add(d);
-        total.skipped_files = total.skipped_files.saturating_add(s);
-        total.errors.extend(e);
-    }
+        for (f, d, s, e) in results {
+            total.freed_bytes = total.freed_bytes.saturating_add(f);
+            total.deleted_files = total.deleted_files.saturating_add(d);
+            total.skipped_files = total.skipped_files.saturating_add(s);
+            total.errors.extend(e);
+        }
 
-    Ok(total)
+        Ok(total)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

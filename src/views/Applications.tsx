@@ -537,10 +537,44 @@ export default function Applications() {
                         style={{
                           display: "flex",
                           alignItems: "center",
-                          gap: 8,
+                          gap: 10,
                           flexWrap: "wrap",
                         }}
                       >
+                        {app.icon_data_url ? (
+                          <img
+                            src={app.icon_data_url}
+                            alt=""
+                            style={{
+                              width: 26,
+                              height: 26,
+                              objectFit: "contain",
+                              borderRadius: 6,
+                              flexShrink: 0,
+                            }}
+                            draggable={false}
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              width: 26,
+                              height: 26,
+                              borderRadius: 6,
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "center",
+                              backgroundColor: "var(--bg-subtle)",
+                              color: "var(--text-muted)",
+                              flexShrink: 0,
+                            }}
+                          >
+                            {app.app_type === "uwp" ? (
+                              <Package size={14} />
+                            ) : (
+                              <AppWindow size={14} />
+                            )}
+                          </div>
+                        )}
                         <span style={{ fontWeight: 550 }}>{app.name}</span>
                         {app.is_bloatware_suggested && (
                           <span className="badge badge-amber">Sugerida</span>

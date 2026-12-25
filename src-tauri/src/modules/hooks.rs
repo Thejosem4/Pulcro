@@ -648,6 +648,79 @@ unsafe fn hicon_to_png_data_url(hicon: HICON) -> Option<String> {
     result
 }
 
+pub(crate) fn png_file_to_data_url(path: &Path) -> Option<String> {
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > 262_144 {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return None;
+    }
+    Some(format!("data:image/png;base64,{}", base64_encode(&bytes)))
+}
+
+pub(crate) fn extract_icon_from_spec(spec: &str, size: i32) -> Option<String> {
+    let trimmed = spec.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let (raw_path, icon_idx) = if let Some((left, right)) = trimmed.rsplit_once(',') {
+        if let Ok(idx) = right.trim().parse::<i32>() {
+            (left.trim(), idx)
+        } else {
+            (trimmed, 0)
+        }
+    } else {
+        (trimmed, 0)
+    };
+    let clean_path = expand_env_vars(raw_path.trim_matches('"').trim());
+    if clean_path.is_empty() || !Path::new(&clean_path).exists() {
+        return None;
+    }
+
+    let mut sz_file = [0u16; 260];
+    let src_w: Vec<u16> = clean_path.encode_utf16().collect();
+    let copy_len = src_w.len().min(259);
+    sz_file[..copy_len].copy_from_slice(&src_w[..copy_len]);
+
+    unsafe {
+        let mut hicons = [HICON::default(); 1];
+        let count = PrivateExtractIconsW(
+            &sz_file,
+            icon_idx,
+            size,
+            size,
+            Some(&mut hicons),
+            None,
+            0,
+        );
+        if count > 0 && !hicons[0].is_invalid() {
+            let png = hicon_to_png_data_url(hicons[0]);
+            let _ = DestroyIcon(hicons[0]);
+            if png.is_some() {
+                return png;
+            }
+        }
+
+        let path_w: Vec<u16> = format!("{clean_path}\0").encode_utf16().collect();
+        let mut sfi = SHFILEINFOW::default();
+        let res = SHGetFileInfoW(
+            PCWSTR(path_w.as_ptr()),
+            Default::default(),
+            Some(&mut sfi),
+            std::mem::size_of::<SHFILEINFOW>() as u32,
+            SHGFI_ICON | SHGFI_LARGEICON,
+        );
+        if res != 0 && !sfi.hIcon.is_invalid() {
+            let png = hicon_to_png_data_url(sfi.hIcon);
+            let _ = DestroyIcon(sfi.hIcon);
+            return png;
+        }
+    }
+    None
+}
+
 /// Resuelve el destino del .lnk con IShellLinkW y extrae un icono limpio (64x64) sin flecha de acceso directo.
 /// Usa SHGetFileInfoW únicamente como fallback para accesos especiales sin archivo ejecutable directo.
 fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
