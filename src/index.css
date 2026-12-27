@@ -38,6 +38,16 @@
   --accent-blue: #3b82f6;
   --accent-blue-hover: #2563eb;
   --accent-blue-soft: rgba(59, 130, 246, 0.14);
+  --accent-contrast: #ffffff;
+
+  /* Launchpad (tema oscuro) */
+  --launchpad-bg-acrylic: rgba(17, 21, 31, 0.78);
+  --launchpad-bar-acrylic: rgba(12, 15, 23, 0.62);
+  --launchpad-surface: rgba(255, 255, 255, 0.06);
+  --launchpad-border: rgba(255, 255, 255, 0.1);
+  --launchpad-hover: rgba(255, 255, 255, 0.09);
+  --launchpad-dot: rgba(255, 255, 255, 0.28);
+  --launchpad-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
 
   --accent-emerald: #10b981;
   --accent-emerald-hover: #059669;
@@ -103,6 +113,16 @@
   --accent-blue: #2563eb;
   --accent-blue-hover: #1d4ed8;
   --accent-blue-soft: rgba(37, 99, 235, 0.1);
+  --accent-contrast: #ffffff;
+
+  /* Launchpad (tema claro) */
+  --launchpad-bg-acrylic: rgba(244, 247, 251, 0.86);
+  --launchpad-bar-acrylic: rgba(232, 238, 246, 0.82);
+  --launchpad-surface: rgba(15, 23, 42, 0.045);
+  --launchpad-border: rgba(15, 23, 42, 0.11);
+  --launchpad-hover: rgba(15, 23, 42, 0.075);
+  --launchpad-dot: rgba(15, 23, 42, 0.24);
+  --launchpad-shadow: 0 20px 56px rgba(15, 23, 42, 0.22);
 
   --accent-emerald: #059669;
   --accent-emerald-hover: #047857;
@@ -370,7 +390,7 @@
 
   .btn-primary {
     background-color: var(--accent-blue);
-    color: var(--text-inverse);
+    color: var(--accent-contrast);
     box-shadow: var(--shadow-sm);
   }
 

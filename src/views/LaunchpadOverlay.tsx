@@ -310,11 +310,11 @@ export default function LaunchpadOverlay({
       className="w-screen h-screen flex flex-col rounded-2xl border overflow-hidden select-none"
       style={{
         background: acrylicOn
-          ? "rgba(17, 21, 31, 0.72)"
+          ? "var(--launchpad-bg-acrylic)"
           : "var(--bg-sidebar)",
-        borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
-        color: acrylicOn ? "#f3f4f6" : "var(--text-primary)",
-        boxShadow: "0 24px 64px rgba(0, 0, 0, 0.55)",
+        borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
+        color: "var(--text-primary)",
+        boxShadow: "var(--launchpad-shadow)",
       }}
       onKeyDown={handleKeyDown}
       onWheel={(e) => {
@@ -336,8 +336,8 @@ export default function LaunchpadOverlay({
         <div
           className="flex-1 flex items-center px-4 py-2.5 rounded-xl border"
           style={{
-            background: acrylicOn ? "rgba(255, 255, 255, 0.06)" : "var(--bg-card)",
-            borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
+            background: acrylicOn ? "var(--launchpad-surface)" : "var(--bg-card)",
+            borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
           }}
         >
           <Search size={17} className="opacity-65 mr-3 shrink-0" />
@@ -363,12 +363,10 @@ export default function LaunchpadOverlay({
         <button
           type="button"
           onClick={() => loadApps(true)}
-          className={`p-2.5 rounded-xl border opacity-75 hover:opacity-100 transition-colors cursor-pointer ${
-            acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-          }`}
+          className="p-2.5 rounded-xl border opacity-75 hover:opacity-100 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
           style={{
-            background: acrylicOn ? "rgba(255, 255, 255, 0.05)" : "var(--bg-card)",
-            borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
+            background: acrylicOn ? "var(--launchpad-surface)" : "var(--bg-card)",
+            borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
           }}
           title="Recargar iconos y aplicaciones"
         >
@@ -377,12 +375,10 @@ export default function LaunchpadOverlay({
         <button
           type="button"
           onClick={hideOverlay}
-          className={`p-2.5 rounded-xl border opacity-75 hover:opacity-100 transition-colors cursor-pointer ${
-            acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-          }`}
+          className="p-2.5 rounded-xl border opacity-75 hover:opacity-100 transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
           style={{
-            background: acrylicOn ? "rgba(255, 255, 255, 0.05)" : "var(--bg-card)",
-            borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
+            background: acrylicOn ? "var(--launchpad-surface)" : "var(--bg-card)",
+            borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
           }}
           title="Cerrar (Esc)"
         >
@@ -394,7 +390,7 @@ export default function LaunchpadOverlay({
       <div
         className="shrink-0 px-6 pb-2 flex items-center gap-1 border-b overflow-x-auto"
         style={{
-          borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
+          borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
         }}
       >
         {CATEGORIES.map((cat) => {
@@ -404,24 +400,16 @@ export default function LaunchpadOverlay({
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className={`relative px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 rounded-lg ${
-                acrylicOn ? "hover:bg-white/5" : "hover:bg-[var(--bg-hover)]"
-              }`}
+              className="relative px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 rounded-lg hover:bg-[var(--bg-hover)]"
               style={{
-                color: active
-                  ? acrylicOn
-                    ? "#60a5fa"
-                    : "var(--accent)"
-                  : acrylicOn
-                    ? "rgba(229, 231, 235, 0.7)"
-                    : "var(--text-secondary)",
+                color: active ? "var(--accent-blue)" : "var(--text-secondary)",
               }}
             >
               {cat}
               {active && (
                 <span
                   className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full"
-                  style={{ background: "#3b82f6" }}
+                  style={{ background: "var(--accent-blue)" }}
                 />
               )}
             </button>
@@ -452,13 +440,11 @@ export default function LaunchpadOverlay({
                   key={app.lnk_path}
                   onClick={() => launchApp(app, false)}
                   onMouseEnter={() => setSelectedIdx(idx)}
-                  className={`group flex items-center gap-3 px-3 py-2 rounded-xl transition-all cursor-pointer ${
-                    acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-                  }`}
+                  className="group flex items-center gap-3 px-3 py-2 rounded-xl transition-all cursor-pointer hover:bg-[var(--bg-hover)]"
                   style={{
-                    background: isSelected ? "rgba(59, 130, 246, 0.14)" : "transparent",
+                    background: isSelected ? "var(--bg-active)" : "transparent",
                     boxShadow: isSelected
-                      ? "inset 0 0 0 1px rgba(96, 165, 250, 0.45)"
+                      ? "inset 0 0 0 1px var(--border-accent)"
                       : "none",
                   }}
                   title={app.name}
@@ -497,9 +483,10 @@ export default function LaunchpadOverlay({
                     onClick={(e) => togglePin(e, app)}
                     className={`p-1.5 rounded-lg transition-opacity cursor-pointer ${
                       isPinned
-                        ? "opacity-90 text-blue-400"
+                        ? "opacity-90"
                         : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                     }`}
+                    style={isPinned ? { color: "var(--accent-blue)" } : undefined}
                     title={isPinned ? "Desfijar" : "Fijar en Favoritas"}
                   >
                     <Pin size={13} />
@@ -529,13 +516,11 @@ export default function LaunchpadOverlay({
                   onMouseEnter={() => setSelectedIdx(idx)}
                   className={`group relative flex flex-col items-center ${
                     layout === "compact" ? "gap-1 p-1.5" : "gap-1.5 p-2"
-                  } rounded-2xl transition-all cursor-pointer ${
-                    acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-                  }`}
+                  } rounded-2xl transition-all cursor-pointer hover:bg-[var(--bg-hover)]`}
                   style={{
-                    background: isSelected ? "rgba(59, 130, 246, 0.14)" : "transparent",
+                    background: isSelected ? "var(--bg-active)" : "transparent",
                     boxShadow: isSelected
-                      ? "inset 0 0 0 1px rgba(96, 165, 250, 0.45)"
+                      ? "inset 0 0 0 1px var(--border-accent)"
                       : "none",
                   }}
                   title={app.name}
@@ -545,9 +530,10 @@ export default function LaunchpadOverlay({
                     onClick={(e) => togglePin(e, app)}
                     className={`absolute top-1.5 right-1.5 p-1 rounded-md transition-opacity cursor-pointer ${
                       isPinned
-                        ? "opacity-90 text-blue-400"
+                        ? "opacity-90"
                         : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                     }`}
+                    style={isPinned ? { color: "var(--accent-blue)" } : undefined}
                     title={isPinned ? "Desfijar" : "Fijar en Favoritas"}
                   >
                     <Pin size={12} />
@@ -599,8 +585,8 @@ export default function LaunchpadOverlay({
       <div
         className="shrink-0 px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-3"
         style={{
-          background: acrylicOn ? "rgba(12, 15, 23, 0.55)" : "var(--bg-card)",
-          borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
+          background: acrylicOn ? "var(--launchpad-bar-acrylic)" : "var(--bg-card)",
+          borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
         }}
       >
         {/* Accesos rápidos */}
@@ -608,9 +594,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("explorer")}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-            }`}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
             title="Abrir Explorador de archivos"
           >
             <FolderOpen size={14} />
@@ -619,9 +603,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("terminal")}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-            }`}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
             title="Abrir Terminal"
           >
             <Terminal size={14} />
@@ -630,9 +612,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("taskmgr")}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-            }`}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
             title="Administrador de tareas"
           >
             <Activity size={14} />
@@ -641,9 +621,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("settings")}
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
-              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-            }`}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
             title="Configuración de Windows"
           >
             <Settings size={14} />
@@ -658,9 +636,7 @@ export default function LaunchpadOverlay({
               type="button"
               disabled={safePage === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className={`p-1 rounded-lg disabled:opacity-30 cursor-pointer ${
-                acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-              }`}
+              className="p-1 rounded-lg disabled:opacity-30 cursor-pointer hover:bg-[var(--bg-hover)]"
             >
               <ChevronLeft size={15} />
             </button>
@@ -675,10 +651,8 @@ export default function LaunchpadOverlay({
                     width: idx === safePage ? "16px" : "6px",
                     background:
                       idx === safePage
-                        ? "#3b82f6"
-                        : acrylicOn
-                          ? "rgba(255,255,255,0.28)"
-                          : "var(--border-strong)",
+                        ? "var(--accent-blue)"
+                        : "var(--launchpad-dot)",
                   }}
                 />
               ))}
@@ -687,9 +661,7 @@ export default function LaunchpadOverlay({
               type="button"
               disabled={safePage >= totalPages - 1}
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className={`p-1 rounded-lg disabled:opacity-30 cursor-pointer ${
-                acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
-              }`}
+              className="p-1 rounded-lg disabled:opacity-30 cursor-pointer hover:bg-[var(--bg-hover)]"
             >
               <ChevronRight size={15} />
             </button>
@@ -701,11 +673,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("lock")}
-            className={`p-2 rounded-lg transition-colors cursor-pointer ${
-              acrylicOn
-                ? "text-gray-200 hover:bg-white/15 hover:text-white"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            }`}
+            className="p-2 rounded-lg transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             title="Bloquear equipo"
           >
             <Lock size={15} />
@@ -713,11 +681,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("sleep")}
-            className={`p-2 rounded-lg transition-colors cursor-pointer ${
-              acrylicOn
-                ? "text-gray-200 hover:bg-white/15 hover:text-white"
-                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            }`}
+            className="p-2 rounded-lg transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
             title="Suspender"
           >
             <Moon size={15} />
@@ -725,11 +689,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("restart")}
-            className={`flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
-              acrylicOn
-                ? "text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
-                : "text-red-600 hover:bg-red-500/10 hover:text-red-700"
-            }`}
+            className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer text-[var(--accent-red)] hover:bg-[var(--accent-red-soft)]"
             title={
               confirmPower === "restart"
                 ? "Clic de nuevo para confirmar reinicio"
@@ -742,11 +702,7 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("shutdown")}
-            className={`flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
-              acrylicOn
-                ? "text-rose-300 hover:bg-rose-500/25 hover:text-rose-100"
-                : "text-red-600 hover:bg-red-500/10 hover:text-red-700"
-            }`}
+            className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer text-[var(--accent-red)] hover:bg-[var(--accent-red-soft)]"
             title={
               confirmPower === "shutdown"
                 ? "Clic de nuevo para confirmar apagado"

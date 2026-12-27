@@ -51,11 +51,21 @@ const THEME_OPTIONS: {
   },
 ];
 
+const ACCENT_PRESETS: { name: string; hex: string }[] = [
+  { name: "Azul", hex: "#3b82f6" },
+  { name: "Índigo", hex: "#6366f1" },
+  { name: "Violeta", hex: "#8b5cf6" },
+  { name: "Esmeralda", hex: "#10b981" },
+  { name: "Ámbar", hex: "#f59e0b" },
+  { name: "Rosa", hex: "#ec4899" },
+];
+
 export default function Settings({
   config,
   isAdmin,
   onUpdateConfig,
 }: SettingsProps) {
+  const activeAccent = (config.accent_color || "#3b82f6").toLowerCase();
   const [openingFolder, setOpeningFolder] = useState(false);
   const [folderFeedback, setFolderFeedback] = useState<{
     type: "ok" | "error";
@@ -246,7 +256,7 @@ export default function Settings({
                       backgroundColor: active
                         ? "var(--accent-blue)"
                         : "var(--bg-elevated)",
-                      color: active ? "#ffffff" : "var(--text-secondary)",
+                      color: active ? "var(--accent-contrast)" : "var(--text-secondary)",
                     }}
                   >
                     <Icon size={15} />
@@ -270,6 +280,73 @@ export default function Settings({
               </button>
             );
           })}
+        </div>
+
+        <div
+          className="pt-3 border-t flex flex-wrap items-center justify-between gap-4"
+          style={{ borderColor: "var(--border-color)" }}
+        >
+          <div>
+            <h3
+              className="text-sm font-semibold"
+              style={{ color: "var(--text-primary)" }}
+            >
+              Color de acento
+            </h3>
+            <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+              Se aplica al instante en la ventana principal y en el Launchpad.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {ACCENT_PRESETS.map((preset) => {
+              const selected = activeAccent === preset.hex.toLowerCase();
+              return (
+                <button
+                  key={preset.hex}
+                  type="button"
+                  onClick={() => onUpdateConfig({ accent_color: preset.hex })}
+                  className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer"
+                  style={{
+                    backgroundColor: selected
+                      ? "var(--accent-blue-soft)"
+                      : "var(--bg-subtle)",
+                    borderColor: selected
+                      ? "var(--border-accent)"
+                      : "var(--border-color)",
+                    color: selected
+                      ? "var(--accent-blue)"
+                      : "var(--text-secondary)",
+                  }}
+                  title={preset.name}
+                >
+                  <span
+                    className="h-3.5 w-3.5 rounded-full shrink-0"
+                    style={{ backgroundColor: preset.hex }}
+                  />
+                  <span>{preset.name}</span>
+                </button>
+              );
+            })}
+
+            <label
+              className="flex items-center gap-2 rounded-full border px-2.5 py-1 text-xs font-medium cursor-pointer"
+              style={{
+                backgroundColor: "var(--bg-subtle)",
+                borderColor: "var(--border-color)",
+                color: "var(--text-primary)",
+              }}
+              title="Elegir color personalizado"
+            >
+              <input
+                type="color"
+                value={/^#[0-9a-f]{6}$/i.test(activeAccent) ? activeAccent : "#3b82f6"}
+                onChange={(e) => onUpdateConfig({ accent_color: e.target.value })}
+                className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
+              />
+              <span>Personalizado</span>
+            </label>
+          </div>
         </div>
       </section>
 

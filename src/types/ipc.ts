@@ -27,6 +27,7 @@ export interface LauncherUsageEntry {
 
 export interface AppConfig {
   theme: ThemeMode;
+  accent_color?: string;
   launcher_hook_enabled: boolean;
   fn_remap_enabled: boolean;
   launcher_columns: number;

@@ -23,6 +23,7 @@ import About from "./views/About";
 
 const DEFAULT_CONFIG: AppConfig = {
   theme: "system",
+  accent_color: "#3b82f6",
   launcher_hook_enabled: false,
   fn_remap_enabled: false,
   launcher_columns: 6,
@@ -44,6 +45,61 @@ function resolveTheme(mode: ThemeMode): "dark" | "light" {
       : "light";
   }
   return mode;
+}
+
+function normalizeHexColor(hex?: string): string {
+  if (!hex) return "#3b82f6";
+  const cleaned = hex.trim();
+  if (/^#[0-9a-fA-F]{6}$/.test(cleaned)) {
+    return cleaned.toLowerCase();
+  }
+  if (/^#[0-9a-fA-F]{3}$/.test(cleaned)) {
+    const r = cleaned[1];
+    const g = cleaned[2];
+    const b = cleaned[3];
+    return `#${r}${r}${g}${g}${b}${b}`.toLowerCase();
+  }
+  return "#3b82f6";
+}
+
+function hexToRgb(hex: string): [number, number, number] {
+  const n = parseInt(hex.slice(1), 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function shiftColor(hex: string, factor: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  const nr = clamp(r * factor);
+  const ng = clamp(g * factor);
+  const nb = clamp(b * factor);
+  return `#${nr.toString(16).padStart(2, "0")}${ng.toString(16).padStart(2, "0")}${nb.toString(16).padStart(2, "0")}`;
+}
+
+function getReadableContrast(hex: string): "#0f172a" | "#ffffff" {
+  const [r, g, b] = hexToRgb(hex);
+  const toLinear = (c: number) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+  const lum = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+  return lum > 0.42 ? "#0f172a" : "#ffffff";
+}
+
+function applyAccentVariables(rawHex: string | undefined, resolved: "dark" | "light") {
+  const hex = normalizeHexColor(rawHex);
+  const [r, g, b] = hexToRgb(hex);
+  const isLight = resolved === "light";
+  const hover = shiftColor(hex, isLight ? 0.84 : 0.88);
+  const softAlpha = isLight ? 0.11 : 0.15;
+  const borderAlpha = isLight ? 0.4 : 0.48;
+  const rootStyle = document.documentElement.style;
+  rootStyle.setProperty("--accent-blue", hex);
+  rootStyle.setProperty("--accent-blue-hover", hover);
+  rootStyle.setProperty("--accent-blue-soft", `rgba(${r}, ${g}, ${b}, ${softAlpha})`);
+  rootStyle.setProperty("--bg-active", `rgba(${r}, ${g}, ${b}, ${softAlpha})`);
+  rootStyle.setProperty("--border-accent", `rgba(${r}, ${g}, ${b}, ${borderAlpha})`);
+  rootStyle.setProperty("--accent-contrast", getReadableContrast(hex));
 }
 
 function getWindowLabel(): string {
@@ -102,10 +158,9 @@ export default function App() {
 
   useEffect(() => {
     const apply = () => {
-      document.documentElement.setAttribute(
-        "data-theme",
-        resolveTheme(config.theme),
-      );
+      const resolved = resolveTheme(config.theme);
+      document.documentElement.setAttribute("data-theme", resolved);
+      applyAccentVariables(config.accent_color, resolved);
     };
     apply();
 
@@ -114,7 +169,7 @@ export default function App() {
       media.addEventListener("change", apply);
       return () => media.removeEventListener("change", apply);
     }
-  }, [config.theme]);
+  }, [config.theme, config.accent_color]);
 
   const handleUpdateConfig = async (patch: Partial<AppConfig>) => {
     setConfig((prev) => ({ ...prev, ...patch }));

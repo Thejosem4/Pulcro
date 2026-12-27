@@ -28,9 +28,15 @@ fn default_launcher_layout() -> String {
     "grid".to_string()
 }
 
+fn default_accent_color() -> String {
+    "#3b82f6".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub theme: String,
+    #[serde(default = "default_accent_color")]
+    pub accent_color: String,
     pub launcher_hook_enabled: bool,
     pub fn_remap_enabled: bool,
     pub launcher_columns: u32,
@@ -54,6 +60,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             theme: "system".to_string(),
+            accent_color: default_accent_color(),
             launcher_hook_enabled: false,
             fn_remap_enabled: false,
             launcher_columns: 6,

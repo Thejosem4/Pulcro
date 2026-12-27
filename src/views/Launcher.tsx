@@ -420,10 +420,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl text-sm font-medium border transition-all cursor-pointer"
             style={{
               backgroundColor: status.launcher_hook_enabled
-                ? "rgba(59, 130, 246, 0.16)"
+                ? "var(--accent-blue-soft)"
                 : "var(--bg-card)",
               borderColor: status.launcher_hook_enabled
-                ? "rgba(59, 130, 246, 0.5)"
+                ? "var(--border-accent)"
                 : "var(--border)",
             }}
             title="Intercepta la tecla Windows solo cuando se pulsa y suelta sin combinar"
@@ -432,7 +432,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               className="w-2 h-2 rounded-full"
               style={{
                 backgroundColor: status.launcher_hook_enabled
-                  ? "#3b82f6"
+                  ? "var(--accent-blue)"
                   : "#9ca3af",
               }}
             />
@@ -441,9 +441,11 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               className="text-xs px-1.5 py-0.5 rounded-md font-semibold"
               style={{
                 backgroundColor: status.launcher_hook_enabled
-                  ? "#3b82f6"
+                  ? "var(--accent-blue)"
                   : "rgba(128,128,128,0.22)",
-                color: status.launcher_hook_enabled ? "#ffffff" : "inherit",
+                color: status.launcher_hook_enabled
+                  ? "var(--accent-contrast)"
+                  : "inherit",
               }}
             >
               {status.launcher_hook_enabled ? "ON" : "OFF"}
@@ -456,7 +458,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             className="p-2 rounded-xl border transition-colors cursor-pointer"
             style={{
               backgroundColor: showSettings
-                ? "rgba(59, 130, 246, 0.15)"
+                ? "var(--accent-blue-soft)"
                 : "var(--bg-card)",
               borderColor: "var(--border)",
             }}
@@ -503,10 +505,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                     className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border transition-colors cursor-pointer"
                     style={{
                       backgroundColor: active
-                        ? "rgba(59, 130, 246, 0.16)"
+                        ? "var(--accent-blue-soft)"
                         : "var(--bg-subtle)",
                       borderColor: active
-                        ? "rgba(59, 130, 246, 0.45)"
+                        ? "var(--border-accent)"
                         : "var(--border)",
                       color: active ? "var(--accent-blue)" : "var(--text-secondary)",
                     }}
@@ -712,10 +714,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                     style={{
                       opacity: isHidden ? 0.45 : 1,
                       backgroundColor: isActive
-                        ? "rgba(59, 130, 246, 0.14)"
+                        ? "var(--bg-active)"
                         : "var(--bg-card)",
                       borderColor: isActive
-                        ? "rgba(59, 130, 246, 0.45)"
+                        ? "var(--border-accent)"
                         : "var(--border)",
                     }}
                     title={app.name}
@@ -765,9 +767,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                       }}
                       className={`p-1.5 rounded-lg transition-opacity cursor-pointer ${
                         isPinned
-                          ? "opacity-90 text-blue-500"
+                          ? "opacity-90"
                           : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                       }`}
+                      style={isPinned ? { color: "var(--accent-blue)" } : undefined}
                       title={isPinned ? "Desfijar" : "Fijar"}
                     >
                       <Pin size={13} />
@@ -808,10 +811,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                     style={{
                       opacity: isHidden ? 0.45 : 1,
                       backgroundColor: isActive
-                        ? "rgba(59, 130, 246, 0.14)"
+                        ? "var(--bg-active)"
                         : "transparent",
                       borderColor: isActive
-                        ? "rgba(59, 130, 246, 0.45)"
+                        ? "var(--border-accent)"
                         : "transparent",
                     }}
                     title={app.name}
@@ -824,9 +827,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                       }}
                       className={`absolute top-1.5 right-1.5 p-1 rounded-md transition-opacity cursor-pointer ${
                         isPinned
-                          ? "opacity-90 text-blue-500"
+                          ? "opacity-90"
                           : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                       }`}
+                      style={isPinned ? { color: "var(--accent-blue)" } : undefined}
                       title={isPinned ? "Desfijar" : "Fijar"}
                     >
                       <Pin size={12} />
@@ -907,7 +911,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                   width: idx === safePage ? "16px" : "6px",
                   backgroundColor:
                     idx === safePage
-                      ? "#3b82f6"
+                      ? "var(--accent-blue)"
                       : "rgba(128,128,128,0.35)",
                 }}
                 aria-label={`Ir a página ${idx + 1}`}
@@ -936,7 +940,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           <button
             type="button"
             onClick={() => handleLaunch(ctxMenu.app, false)}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[var(--bg-hover)] text-left cursor-pointer"
           >
             <Play size={14} />
             <span>Abrir</span>
@@ -944,7 +948,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           <button
             type="button"
             onClick={() => handleLaunch(ctxMenu.app, true)}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[var(--bg-hover)] text-left cursor-pointer"
           >
             <Shield size={14} />
             <span>Abrir como administrador</span>
@@ -952,7 +956,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           <button
             type="button"
             onClick={() => handleTogglePin(ctxMenu.app)}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[var(--bg-hover)] text-left cursor-pointer"
           >
             <Pin size={14} />
             <span>
@@ -964,7 +968,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           <button
             type="button"
             onClick={() => handleToggleHide(ctxMenu.app)}
-            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-blue-500/15 text-left cursor-pointer"
+            className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[var(--bg-hover)] text-left cursor-pointer"
           >
             {hiddenSet.has(ctxMenu.app.lnk_path) ? (
               <>
