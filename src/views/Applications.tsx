@@ -139,12 +139,20 @@ export default function Applications() {
     const base = tab === "win32" ? win32Apps : uwpApps;
     const q = query.trim().toLowerCase();
     if (!q) return base;
-    return base.filter(
-      (a) =>
+    return base.filter((a) => {
+      if (
         a.name.toLowerCase().includes(q) ||
-        a.publisher.toLowerCase().includes(q) ||
-        a.id.toLowerCase().includes(q),
-    );
+        a.publisher.toLowerCase().includes(q)
+      ) {
+        return true;
+      }
+      if (a.app_type === "uwp") {
+        // Buscar también por nombre del paquete UWP (sin prefijo interno ni sufijo de versión/arquitectura)
+        const pkgName = (a.id.split("_")[0] || a.id).toLowerCase();
+        return pkgName.includes(q);
+      }
+      return false;
+    });
   }, [tab, win32Apps, uwpApps, query]);
 
   const suggestedUwp = useMemo(
@@ -467,7 +475,7 @@ export default function Applications() {
         <AppUpdatesTab />
       ) : (
       <div className="table-wrap" style={{ marginBottom: 20 }}>
-        <table className="table">
+        <table key={tab} className="table">
           <thead>
             <tr>
               {tab === "uwp" && <th style={{ width: 42 }}></th>}

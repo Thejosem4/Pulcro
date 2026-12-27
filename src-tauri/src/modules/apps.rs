@@ -104,6 +104,7 @@ fn read_reg_u32(key: &RegKey, name: &str) -> u32 {
 
 fn collect_win32_from_hive(
     hive: winreg::HKEY,
+    hive_tag: &str,
     subkey_path: &str,
     out: &mut Vec<(InstalledApp, String)>,
 ) {
@@ -173,7 +174,7 @@ fn collect_win32_from_hive(
 
         out.push((
             InstalledApp {
-                id: format!("win32:{}", sub_name),
+                id: format!("win32:{}:{}", hive_tag, sub_name),
                 name,
                 publisher,
                 version,
@@ -372,16 +373,19 @@ pub async fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
 
         collect_win32_from_hive(
             HKEY_LOCAL_MACHINE,
+            "hklm",
             r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
             &mut win32_raw,
         );
         collect_win32_from_hive(
             HKEY_LOCAL_MACHINE,
+            "wow",
             r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
             &mut win32_raw,
         );
         collect_win32_from_hive(
             HKEY_CURRENT_USER,
+            "hkcu",
             r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
             &mut win32_raw,
         );
@@ -407,6 +411,23 @@ pub async fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
         // Añadir apps UWP (con nombres reales de Get-StartApps y logos del manifiesto)
         apps.extend(collect_uwp_apps());
 
+        // Garantizar que ningún id se repita (evita colisiones de key en React)
+        let mut seen_ids: HashSet<String> = HashSet::with_capacity(apps.len());
+        for app in &mut apps {
+            if !seen_ids.insert(app.id.clone()) {
+                let base = app.id.clone();
+                let mut n = 2usize;
+                loop {
+                    let candidate = format!("{base}#{n}");
+                    if seen_ids.insert(candidate.clone()) {
+                        app.id = candidate;
+                        break;
+                    }
+                    n += 1;
+                }
+            }
+        }
+
         apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         Ok(apps)
     })
@@ -419,16 +440,19 @@ pub fn is_win32_app_still_installed(uninstall_string: &str, app_name: &str) -> b
     let mut apps = Vec::new();
     collect_win32_from_hive(
         HKEY_LOCAL_MACHINE,
+        "hklm",
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
         &mut apps,
     );
     collect_win32_from_hive(
         HKEY_LOCAL_MACHINE,
+        "wow",
         r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
         &mut apps,
     );
     collect_win32_from_hive(
         HKEY_CURRENT_USER,
+        "hkcu",
         r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
         &mut apps,
     );
