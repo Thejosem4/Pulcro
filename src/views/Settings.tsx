@@ -14,6 +14,7 @@ import {
   AlertCircle,
   RefreshCw,
   Power,
+  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import type { AppConfig, HooksStatus, ThemeMode } from "../types/ipc";
@@ -71,6 +72,37 @@ export default function Settings({
   const [autostartEnabled, setAutostartEnabled] = useState(false);
   const [autostartBusy, setAutostartBusy] = useState(false);
   const [autostartError, setAutostartError] = useState<string | null>(null);
+
+  const [clearingHistory, setClearingHistory] = useState(false);
+  const [historyFeedback, setHistoryFeedback] = useState<{
+    type: "ok" | "error";
+    message: string;
+  } | null>(null);
+
+  const usageCount = Object.keys(config.launcher_usage ?? {}).length;
+
+  const handleClearLauncherHistory = async () => {
+    setClearingHistory(true);
+    setHistoryFeedback(null);
+    try {
+      await invoke("clear_launcher_history");
+      onUpdateConfig({ launcher_usage: {} });
+      setHistoryFeedback({
+        type: "ok",
+        message: "Historial de frecuentes y recientes borrado correctamente.",
+      });
+    } catch (err) {
+      setHistoryFeedback({
+        type: "error",
+        message:
+          typeof err === "string"
+            ? err
+            : "No se pudo borrar el historial del Launchpad.",
+      });
+    } finally {
+      setClearingHistory(false);
+    }
+  };
 
   useEffect(() => {
     invoke<boolean>("get_autostart_enabled")
@@ -290,6 +322,69 @@ export default function Settings({
           >
             <AlertCircle size={14} />
             <span>{autostartError}</span>
+          </div>
+        )}
+      </section>
+
+      {/* Historial del Launchpad */}
+      <section className="card space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-3 min-w-0">
+            <div
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl"
+              style={{
+                backgroundColor: "var(--accent-blue-soft)",
+                color: "var(--accent-blue)",
+              }}
+            >
+              <LayoutGrid size={19} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="card-title">Historial del Launchpad</h2>
+              <p className="card-description">
+                Elimina el conteo de aperturas y las fechas de uso usadas en las
+                categorías <strong>Frecuentes</strong> y{" "}
+                <strong>Recientes</strong>.
+                {usageCount > 0
+                  ? ` Actualmente hay ${usageCount} ${usageCount === 1 ? "aplicación registrada" : "aplicaciones registradas"}.`
+                  : " Actualmente no hay historial guardado."}
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-secondary shrink-0"
+            onClick={handleClearLauncherHistory}
+            disabled={clearingHistory || usageCount === 0}
+          >
+            <Trash2 size={15} />
+            <span>
+              {clearingHistory ? "Borrando..." : "Borrar historial"}
+            </span>
+          </button>
+        </div>
+
+        {historyFeedback && (
+          <div
+            className="flex items-center gap-2 rounded-lg px-3 py-2 text-xs"
+            style={{
+              backgroundColor:
+                historyFeedback.type === "ok"
+                  ? "var(--accent-emerald-soft)"
+                  : "var(--accent-red-soft)",
+              color:
+                historyFeedback.type === "ok"
+                  ? "var(--accent-emerald)"
+                  : "var(--accent-red)",
+            }}
+          >
+            {historyFeedback.type === "ok" ? (
+              <CheckCircle2 size={14} />
+            ) : (
+              <AlertCircle size={14} />
+            )}
+            <span>{historyFeedback.message}</span>
           </div>
         )}
       </section>

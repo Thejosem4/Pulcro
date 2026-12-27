@@ -18,6 +18,13 @@ export type ViewId =
 
 export type ThemeMode = "system" | "dark" | "light";
 
+export type LauncherLayout = "grid" | "compact" | "list";
+
+export interface LauncherUsageEntry {
+  count: number;
+  last_used: number;
+}
+
 export interface AppConfig {
   theme: ThemeMode;
   launcher_hook_enabled: boolean;
@@ -29,6 +36,8 @@ export interface AppConfig {
   pinned_apps?: string[];
   launchpad_acrylic?: boolean;
   show_filler_apps?: boolean;
+  launcher_layout?: LauncherLayout;
+  launcher_usage?: Record<string, LauncherUsageEntry>;
   keyboard_mappings: KeyboardMapping[];
 }
 

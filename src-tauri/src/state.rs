@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -13,8 +14,18 @@ pub struct KeyboardMapping {
     pub enabled: bool,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct LauncherUsageEntry {
+    pub count: u32,
+    pub last_used: u64,
+}
+
 fn default_true() -> bool {
     true
+}
+
+fn default_launcher_layout() -> String {
+    "grid".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -32,6 +43,10 @@ pub struct AppConfig {
     pub launchpad_acrylic: bool,
     #[serde(default)]
     pub show_filler_apps: bool,
+    #[serde(default = "default_launcher_layout")]
+    pub launcher_layout: String,
+    #[serde(default)]
+    pub launcher_usage: HashMap<String, LauncherUsageEntry>,
     pub keyboard_mappings: Vec<KeyboardMapping>,
 }
 
@@ -43,11 +58,13 @@ impl Default for AppConfig {
             fn_remap_enabled: false,
             launcher_columns: 6,
             launcher_rows: 4,
-            launcher_icon_size: 64,
+            launcher_icon_size: 48,
             hidden_apps: Vec::new(),
             pinned_apps: Vec::new(),
             launchpad_acrylic: true,
             show_filler_apps: false,
+            launcher_layout: default_launcher_layout(),
+            launcher_usage: HashMap::new(),
             keyboard_mappings: vec![
                 KeyboardMapping { fkey: "F1".into(), action: "brightness_down".into(), label: "Bajar brillo".into(), enabled: true },
                 KeyboardMapping { fkey: "F2".into(), action: "brightness_up".into(), label: "Subir brillo".into(), enabled: true },

@@ -73,6 +73,8 @@ function getInitials(name: string): string {
 const CATEGORIES = [
   "Todas",
   "Fijadas",
+  "Frecuentes",
+  "Recientes",
   "Productividad",
   "Navegadores",
   "Sistema",
@@ -96,10 +98,13 @@ export default function LaunchpadOverlay({
     null,
   );
   const inputRef = useRef<HTMLInputElement>(null);
+  const gridScrollRef = useRef<HTMLDivElement>(null);
 
   const cols = Math.max(4, Math.min(8, config.launcher_columns || 6));
   const rows = Math.max(2, Math.min(5, config.launcher_rows || 4));
-  const perPage = cols * rows;
+  const iconSize = Math.max(40, Math.min(64, config.launcher_icon_size || 48));
+  const layout = config.launcher_layout ?? "grid";
+  const perPage = layout === "list" ? Math.max(6, rows * 2) : cols * rows;
   const acrylicOn = config.launchpad_acrylic ?? true;
 
   const loadApps = useCallback(async (forceRefresh = false) => {
@@ -154,10 +159,15 @@ export default function LaunchpadOverlay({
     [config.pinned_apps],
   );
 
+  const usageMap = useMemo(
+    () => config.launcher_usage ?? {},
+    [config.launcher_usage],
+  );
+
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
     const showFiller = config.show_filler_apps ?? false;
-    return apps.filter((app) => {
+    const base = apps.filter((app) => {
       if (app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name)) {
         return false;
       }
@@ -166,6 +176,10 @@ export default function LaunchpadOverlay({
       }
       if (category === "Fijadas") {
         if (!pinnedSet.has(app.lnk_path)) return false;
+      } else if (category === "Frecuentes") {
+        if ((usageMap[app.lnk_path]?.count ?? 0) <= 0) return false;
+      } else if (category === "Recientes") {
+        if ((usageMap[app.lnk_path]?.last_used ?? 0) <= 0) return false;
       } else if (category !== "Todas" && app.target_category !== category) {
         return false;
       }
@@ -175,7 +189,29 @@ export default function LaunchpadOverlay({
         app.target_category.toLowerCase().includes(q)
       );
     });
-  }, [apps, hiddenSet, pinnedSet, category, query, config.show_filler_apps]);
+
+    if (category === "Frecuentes") {
+      return [...base]
+        .sort((a, b) => {
+          const ua = usageMap[a.lnk_path];
+          const ub = usageMap[b.lnk_path];
+          return (ub?.count ?? 0) - (ua?.count ?? 0) || (ub?.last_used ?? 0) - (ua?.last_used ?? 0);
+        })
+        .slice(0, perPage);
+    }
+
+    if (category === "Recientes") {
+      return [...base]
+        .sort(
+          (a, b) =>
+            (usageMap[b.lnk_path]?.last_used ?? 0) -
+            (usageMap[a.lnk_path]?.last_used ?? 0),
+        )
+        .slice(0, perPage);
+    }
+
+    return base;
+  }, [apps, hiddenSet, pinnedSet, usageMap, category, query, config.show_filler_apps, perPage]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApps.length / perPage));
   const safePage = Math.min(page, totalPages - 1);
@@ -188,6 +224,15 @@ export default function LaunchpadOverlay({
     setPage(0);
     setSelectedIdx(0);
   }, [query, category]);
+
+  useEffect(() => {
+    setSelectedIdx(0);
+  }, [safePage]);
+
+  const safeSelectedIdx = Math.min(
+    selectedIdx,
+    Math.max(0, pageApps.length - 1),
+  );
 
   const togglePin = (e: React.MouseEvent, app: LauncherAppItem) => {
     e.stopPropagation();
@@ -240,38 +285,48 @@ export default function LaunchpadOverlay({
     }
     if (pageApps.length === 0) return;
 
+    const step = layout === "list" ? 1 : cols;
     if (e.key === "ArrowRight") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.min(pageApps.length - 1, i + 1));
+      setSelectedIdx(Math.min(pageApps.length - 1, safeSelectedIdx + 1));
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.max(0, i - 1));
+      setSelectedIdx(Math.max(0, safeSelectedIdx - 1));
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.min(pageApps.length - 1, i + cols));
+      setSelectedIdx(Math.min(pageApps.length - 1, safeSelectedIdx + step));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.max(0, i - cols));
+      setSelectedIdx(Math.max(0, safeSelectedIdx - step));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const target = pageApps[selectedIdx] ?? pageApps[0];
+      const target = pageApps[safeSelectedIdx] ?? pageApps[0];
       if (target) launchApp(target, e.ctrlKey && e.shiftKey);
     }
   };
 
   return (
     <div
-      className="w-screen h-screen flex flex-col rounded-2xl border border-white/10 overflow-hidden select-none"
+      className="w-screen h-screen flex flex-col rounded-2xl border overflow-hidden select-none"
       style={{
         background: acrylicOn
           ? "rgba(17, 21, 31, 0.72)"
           : "var(--bg-sidebar)",
+        borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
         color: acrylicOn ? "#f3f4f6" : "var(--text-primary)",
         boxShadow: "0 24px 64px rgba(0, 0, 0, 0.55)",
       }}
       onKeyDown={handleKeyDown}
       onWheel={(e) => {
         if (Math.abs(e.deltaY) < 12) return;
+        const el = gridScrollRef.current;
+        if (el && el.scrollHeight > el.clientHeight + 2) {
+          const atTop = el.scrollTop <= 1;
+          const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+          if ((e.deltaY > 0 && !atBottom) || (e.deltaY < 0 && !atTop)) {
+            return;
+          }
+        }
         if (e.deltaY > 0 && safePage < totalPages - 1) setPage(safePage + 1);
         if (e.deltaY < 0 && safePage > 0) setPage(safePage - 1);
       }}
@@ -279,9 +334,10 @@ export default function LaunchpadOverlay({
       {/* Buscador superior */}
       <div className="shrink-0 px-6 pt-4 pb-2.5 flex items-center gap-2.5">
         <div
-          className="flex-1 flex items-center px-4 py-2.5 rounded-xl border border-white/10"
+          className="flex-1 flex items-center px-4 py-2.5 rounded-xl border"
           style={{
             background: acrylicOn ? "rgba(255, 255, 255, 0.06)" : "var(--bg-card)",
+            borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
           }}
         >
           <Search size={17} className="opacity-65 mr-3 shrink-0" />
@@ -307,9 +363,12 @@ export default function LaunchpadOverlay({
         <button
           type="button"
           onClick={() => loadApps(true)}
-          className="p-2.5 rounded-xl border border-white/10 opacity-75 hover:opacity-100 hover:bg-white/10 transition-colors cursor-pointer"
+          className={`p-2.5 rounded-xl border opacity-75 hover:opacity-100 transition-colors cursor-pointer ${
+            acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+          }`}
           style={{
             background: acrylicOn ? "rgba(255, 255, 255, 0.05)" : "var(--bg-card)",
+            borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
           }}
           title="Recargar iconos y aplicaciones"
         >
@@ -318,9 +377,12 @@ export default function LaunchpadOverlay({
         <button
           type="button"
           onClick={hideOverlay}
-          className="p-2.5 rounded-xl border border-white/10 opacity-75 hover:opacity-100 hover:bg-white/10 transition-colors cursor-pointer"
+          className={`p-2.5 rounded-xl border opacity-75 hover:opacity-100 transition-colors cursor-pointer ${
+            acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+          }`}
           style={{
             background: acrylicOn ? "rgba(255, 255, 255, 0.05)" : "var(--bg-card)",
+            borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
           }}
           title="Cerrar (Esc)"
         >
@@ -329,7 +391,12 @@ export default function LaunchpadOverlay({
       </div>
 
       {/* Pestañas minimalistas sin bordes pesados */}
-      <div className="shrink-0 px-6 pb-2 flex items-center gap-1 border-b border-white/10 overflow-x-auto">
+      <div
+        className="shrink-0 px-6 pb-2 flex items-center gap-1 border-b overflow-x-auto"
+        style={{
+          borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
+        }}
+      >
         {CATEGORIES.map((cat) => {
           const active = cat === category;
           return (
@@ -337,9 +404,17 @@ export default function LaunchpadOverlay({
               key={cat}
               type="button"
               onClick={() => setCategory(cat)}
-              className="relative px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 rounded-lg hover:bg-white/5"
+              className={`relative px-3 py-1.5 text-xs font-medium transition-colors cursor-pointer shrink-0 rounded-lg ${
+                acrylicOn ? "hover:bg-white/5" : "hover:bg-[var(--bg-hover)]"
+              }`}
               style={{
-                color: active ? "#60a5fa" : "rgba(229, 231, 235, 0.7)",
+                color: active
+                  ? acrylicOn
+                    ? "#60a5fa"
+                    : "var(--accent)"
+                  : acrylicOn
+                    ? "rgba(229, 231, 235, 0.7)"
+                    : "var(--text-secondary)",
               }}
             >
               {cat}
@@ -354,30 +429,109 @@ export default function LaunchpadOverlay({
         })}
       </div>
 
-      {/* Cuadrícula compacta con iconos nítidos */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-3">
+      {/* Cuadrícula / Compacta / Lista con iconos nítidos */}
+      <div ref={gridScrollRef} className="flex-1 min-h-0 overflow-y-auto px-6 py-3">
         {pageApps.length === 0 ? (
-          <div className="h-full flex items-center justify-center text-sm opacity-65">
+          <div className="h-full flex items-center justify-center text-sm text-center px-6 opacity-65">
             {category === "Fijadas"
               ? "Aún no tienes aplicaciones fijadas. Pasa el cursor sobre una app y pulsa el pin."
-              : `No se encontraron aplicaciones para "${query}".`}
+              : category === "Frecuentes"
+                ? "Todavía no hay aplicaciones frecuentes. Abre apps desde el Launchpad para verlas aquí."
+                : category === "Recientes"
+                  ? "Todavía no hay historial reciente. Abre apps desde el Launchpad para verlas aquí."
+                  : `No se encontraron aplicaciones para "${query}".`}
           </div>
-        ) : (
-          <div
-            className="grid gap-2"
-            style={{
-              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-            }}
-          >
+        ) : layout === "list" ? (
+          <div className="flex flex-col gap-1">
             {pageApps.map((app, idx) => {
-              const isSelected = idx === selectedIdx;
+              const isSelected = idx === safeSelectedIdx;
               const isPinned = pinnedSet.has(app.lnk_path);
+              const listIcon = Math.max(24, Math.min(36, Math.round(iconSize * 0.62)));
               return (
                 <div
                   key={app.lnk_path}
                   onClick={() => launchApp(app, false)}
                   onMouseEnter={() => setSelectedIdx(idx)}
-                  className="group relative flex flex-col items-center gap-1.5 p-2 rounded-2xl transition-all hover:bg-white/10 cursor-pointer"
+                  className={`group flex items-center gap-3 px-3 py-2 rounded-xl transition-all cursor-pointer ${
+                    acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+                  }`}
+                  style={{
+                    background: isSelected ? "rgba(59, 130, 246, 0.14)" : "transparent",
+                    boxShadow: isSelected
+                      ? "inset 0 0 0 1px rgba(96, 165, 250, 0.45)"
+                      : "none",
+                  }}
+                  title={app.name}
+                >
+                  {app.icon_data_url ? (
+                    <img
+                      src={app.icon_data_url}
+                      alt={app.name}
+                      style={{ width: listIcon, height: listIcon }}
+                      className="object-contain shrink-0 pointer-events-none"
+                      draggable={false}
+                    />
+                  ) : (
+                    <div
+                      className="rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0"
+                      style={{
+                        width: listIcon,
+                        height: listIcon,
+                        background: getGradientForName(app.name),
+                      }}
+                    >
+                      {getInitials(app.name)}
+                    </div>
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-medium truncate">{app.name}</div>
+                    <div className="text-[11px] opacity-60 truncate">
+                      {app.target_category}
+                      {(usageMap[app.lnk_path]?.count ?? 0) > 0
+                        ? ` · ${usageMap[app.lnk_path].count} apertura(s)`
+                        : ""}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => togglePin(e, app)}
+                    className={`p-1.5 rounded-lg transition-opacity cursor-pointer ${
+                      isPinned
+                        ? "opacity-90 text-blue-400"
+                        : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
+                    }`}
+                    title={isPinned ? "Desfijar" : "Fijar en Favoritas"}
+                  >
+                    <Pin size={13} />
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            className={`grid ${layout === "compact" ? "gap-1.5" : "gap-2"}`}
+            style={{
+              gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+            }}
+          >
+            {pageApps.map((app, idx) => {
+              const isSelected = idx === safeSelectedIdx;
+              const isPinned = pinnedSet.has(app.lnk_path);
+              const renderedIcon =
+                layout === "compact"
+                  ? Math.max(28, Math.round(iconSize * 0.68))
+                  : iconSize;
+              return (
+                <div
+                  key={app.lnk_path}
+                  onClick={() => launchApp(app, false)}
+                  onMouseEnter={() => setSelectedIdx(idx)}
+                  className={`group relative flex flex-col items-center ${
+                    layout === "compact" ? "gap-1 p-1.5" : "gap-1.5 p-2"
+                  } rounded-2xl transition-all cursor-pointer ${
+                    acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+                  }`}
                   style={{
                     background: isSelected ? "rgba(59, 130, 246, 0.14)" : "transparent",
                     boxShadow: isSelected
@@ -400,23 +554,38 @@ export default function LaunchpadOverlay({
                   </button>
 
                   {app.icon_data_url ? (
-                    <div className="w-12 h-12 rounded-2xl flex items-center justify-center">
+                    <div
+                      className="rounded-2xl flex items-center justify-center"
+                      style={{
+                        width: renderedIcon,
+                        height: renderedIcon,
+                      }}
+                    >
                       <img
                         src={app.icon_data_url}
                         alt={app.name}
-                        className="w-11 h-11 object-contain pointer-events-none drop-shadow"
+                        className="w-full h-full object-contain pointer-events-none drop-shadow"
                         draggable={false}
                       />
                     </div>
                   ) : (
                     <div
-                      className="w-11 h-11 rounded-2xl flex items-center justify-center text-white font-bold text-sm shadow-md"
-                      style={{ background: getGradientForName(app.name) }}
+                      className="rounded-2xl flex items-center justify-center text-white font-bold shadow-md"
+                      style={{
+                        width: renderedIcon,
+                        height: renderedIcon,
+                        fontSize: `${Math.max(11, Math.round(renderedIcon * 0.32))}px`,
+                        background: getGradientForName(app.name),
+                      }}
                     >
                       {getInitials(app.name)}
                     </div>
                   )}
-                  <span className="text-xs font-medium text-center leading-tight line-clamp-2 w-full">
+                  <span
+                    className={`${
+                      layout === "compact" ? "text-[11px] line-clamp-1" : "text-xs line-clamp-2"
+                    } font-medium text-center leading-tight w-full`}
+                  >
                     {app.name}
                   </span>
                 </div>
@@ -428,9 +597,10 @@ export default function LaunchpadOverlay({
 
       {/* Barra rápida del sistema + paginación + botones de energía de alto contraste */}
       <div
-        className="shrink-0 px-5 py-2.5 border-t border-white/10 flex flex-wrap items-center justify-between gap-3"
+        className="shrink-0 px-5 py-2.5 border-t flex flex-wrap items-center justify-between gap-3"
         style={{
           background: acrylicOn ? "rgba(12, 15, 23, 0.55)" : "var(--bg-card)",
+          borderColor: acrylicOn ? "rgba(255, 255, 255, 0.1)" : "var(--border)",
         }}
       >
         {/* Accesos rápidos */}
@@ -438,7 +608,9 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("explorer")}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs hover:bg-white/10 transition-colors cursor-pointer"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+            }`}
             title="Abrir Explorador de archivos"
           >
             <FolderOpen size={14} />
@@ -447,7 +619,9 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("terminal")}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs hover:bg-white/10 transition-colors cursor-pointer"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+            }`}
             title="Abrir Terminal"
           >
             <Terminal size={14} />
@@ -456,7 +630,9 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("taskmgr")}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs hover:bg-white/10 transition-colors cursor-pointer"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+            }`}
             title="Administrador de tareas"
           >
             <Activity size={14} />
@@ -465,7 +641,9 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("settings")}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs hover:bg-white/10 transition-colors cursor-pointer"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer ${
+              acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+            }`}
             title="Configuración de Windows"
           >
             <Settings size={14} />
@@ -480,7 +658,9 @@ export default function LaunchpadOverlay({
               type="button"
               disabled={safePage === 0}
               onClick={() => setPage((p) => Math.max(0, p - 1))}
-              className="p-1 rounded-lg disabled:opacity-30 hover:bg-white/10 cursor-pointer"
+              className={`p-1 rounded-lg disabled:opacity-30 cursor-pointer ${
+                acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+              }`}
             >
               <ChevronLeft size={15} />
             </button>
@@ -494,7 +674,11 @@ export default function LaunchpadOverlay({
                   style={{
                     width: idx === safePage ? "16px" : "6px",
                     background:
-                      idx === safePage ? "#3b82f6" : "rgba(255,255,255,0.28)",
+                      idx === safePage
+                        ? "#3b82f6"
+                        : acrylicOn
+                          ? "rgba(255,255,255,0.28)"
+                          : "var(--border-strong)",
                   }}
                 />
               ))}
@@ -503,7 +687,9 @@ export default function LaunchpadOverlay({
               type="button"
               disabled={safePage >= totalPages - 1}
               onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
-              className="p-1 rounded-lg disabled:opacity-30 hover:bg-white/10 cursor-pointer"
+              className={`p-1 rounded-lg disabled:opacity-30 cursor-pointer ${
+                acrylicOn ? "hover:bg-white/10" : "hover:bg-[var(--bg-hover)]"
+              }`}
             >
               <ChevronRight size={15} />
             </button>
@@ -515,7 +701,11 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("lock")}
-            className="p-2 rounded-lg text-gray-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+            className={`p-2 rounded-lg transition-colors cursor-pointer ${
+              acrylicOn
+                ? "text-gray-200 hover:bg-white/15 hover:text-white"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
             title="Bloquear equipo"
           >
             <Lock size={15} />
@@ -523,7 +713,11 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("sleep")}
-            className="p-2 rounded-lg text-gray-200 hover:bg-white/15 hover:text-white transition-colors cursor-pointer"
+            className={`p-2 rounded-lg transition-colors cursor-pointer ${
+              acrylicOn
+                ? "text-gray-200 hover:bg-white/15 hover:text-white"
+                : "text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            }`}
             title="Suspender"
           >
             <Moon size={15} />
@@ -531,7 +725,11 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("restart")}
-            className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-500/20 hover:text-rose-200 transition-colors cursor-pointer"
+            className={`flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+              acrylicOn
+                ? "text-rose-300 hover:bg-rose-500/20 hover:text-rose-200"
+                : "text-red-600 hover:bg-red-500/10 hover:text-red-700"
+            }`}
             title={
               confirmPower === "restart"
                 ? "Clic de nuevo para confirmar reinicio"
@@ -544,7 +742,11 @@ export default function LaunchpadOverlay({
           <button
             type="button"
             onClick={() => runSystem("shutdown")}
-            className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs text-rose-300 hover:bg-rose-500/25 hover:text-rose-100 transition-colors cursor-pointer"
+            className={`flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer ${
+              acrylicOn
+                ? "text-rose-300 hover:bg-rose-500/25 hover:text-rose-100"
+                : "text-red-600 hover:bg-red-500/10 hover:text-red-700"
+            }`}
             title={
               confirmPower === "shutdown"
                 ? "Clic de nuevo para confirmar apagado"

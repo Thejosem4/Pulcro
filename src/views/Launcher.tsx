@@ -1,11 +1,16 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ChevronLeft,
   ChevronRight,
+  Clock,
   ExternalLink,
   Eye,
   EyeOff,
+  Flame,
+  Grid3X3,
+  LayoutGrid,
+  List,
   Pin,
   Play,
   RefreshCw,
@@ -15,7 +20,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { AppConfig, HooksStatus, LauncherAppItem } from "../types/ipc";
+import { AppConfig, HooksStatus, LauncherAppItem, LauncherLayout } from "../types/ipc";
 
 interface LauncherProps {
   config: AppConfig;
@@ -76,11 +81,19 @@ function getInitials(name: string): string {
 const CATEGORIES = [
   "Todas",
   "Fijadas",
+  "Frecuentes",
+  "Recientes",
   "Productividad",
   "Navegadores",
   "Sistema",
   "Utilidades",
 ] as const;
+
+const LAYOUT_OPTIONS: { id: LauncherLayout; label: string; icon: typeof LayoutGrid }[] = [
+  { id: "grid", label: "Cuadrícula", icon: LayoutGrid },
+  { id: "compact", label: "Compacta", icon: Grid3X3 },
+  { id: "list", label: "Lista", icon: List },
+];
 
 export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
   const [apps, setApps] = useState<LauncherAppItem[]>([]);
@@ -95,17 +108,23 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
   const [page, setPage] = useState(0);
   const [showSettings, setShowSettings] = useState(false);
   const [showHidden, setShowHidden] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{
     x: number;
     y: number;
     app: LauncherAppItem;
   } | null>(null);
+  const gridScrollRef = useRef<HTMLDivElement>(null);
 
-  const cols = Math.max(3, Math.min(10, config.launcher_columns || 6));
-  const rows = Math.max(2, Math.min(6, config.launcher_rows || 4));
-  const iconSize = Math.max(44, Math.min(80, config.launcher_icon_size || 52));
-  const perPage = cols * rows;
+  const layout: LauncherLayout =
+    config.launcher_layout === "compact" || config.launcher_layout === "list"
+      ? config.launcher_layout
+      : "grid";
+  const cols = Math.max(4, Math.min(8, config.launcher_columns || 6));
+  const rows = Math.max(2, Math.min(5, config.launcher_rows || 4));
+  const iconSize = Math.max(40, Math.min(64, config.launcher_icon_size || 48));
+  const perPage = layout === "list" ? Math.max(6, rows * 3) : cols * rows;
   const acrylicOn = config.launchpad_acrylic ?? true;
   const showFiller = config.show_filler_apps ?? false;
 
@@ -161,15 +180,26 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     [config.pinned_apps],
   );
 
+  const usageMap = useMemo(
+    () => config.launcher_usage ?? {},
+    [config.launcher_usage],
+  );
+
   const filteredApps = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return apps.filter((app) => {
+    const base = apps.filter((app) => {
       const isHidden =
         app.hidden || hiddenSet.has(app.lnk_path) || hiddenSet.has(app.name);
       if (!showHidden && isHidden) return false;
       if (!showFiller && !q && isFillerApp(app.name)) return false;
       if (category === "Fijadas") {
         if (!pinnedSet.has(app.lnk_path)) return false;
+      } else if (category === "Frecuentes") {
+        const entry = usageMap[app.lnk_path];
+        if (!entry || entry.count <= 0) return false;
+      } else if (category === "Recientes") {
+        const entry = usageMap[app.lnk_path];
+        if (!entry || entry.last_used <= 0) return false;
       } else if (category !== "Todas" && app.target_category !== category) {
         return false;
       }
@@ -179,19 +209,50 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         app.target_category.toLowerCase().includes(q)
       );
     });
-  }, [apps, hiddenSet, pinnedSet, query, showHidden, showFiller, category]);
+
+    if (category === "Frecuentes") {
+      return [...base]
+        .sort((a, b) => {
+          const ua = usageMap[a.lnk_path];
+          const ub = usageMap[b.lnk_path];
+          const diff = (ub?.count ?? 0) - (ua?.count ?? 0);
+          if (diff !== 0) return diff;
+          return (ub?.last_used ?? 0) - (ua?.last_used ?? 0);
+        })
+        .slice(0, perPage);
+    }
+
+    if (category === "Recientes") {
+      return [...base]
+        .sort(
+          (a, b) =>
+            (usageMap[b.lnk_path]?.last_used ?? 0) -
+            (usageMap[a.lnk_path]?.last_used ?? 0),
+        )
+        .slice(0, perPage);
+    }
+
+    return base;
+  }, [apps, hiddenSet, pinnedSet, usageMap, query, showHidden, showFiller, category, perPage]);
 
   const totalPages = Math.max(1, Math.ceil(filteredApps.length / perPage));
   const safePage = Math.min(page, totalPages - 1);
 
   useEffect(() => {
     setPage(0);
-  }, [query, cols, rows, showHidden, showFiller, category]);
+    setActiveIndex(0);
+  }, [query, cols, rows, layout, showHidden, showFiller, category]);
 
   const pageApps = useMemo(() => {
     const start = safePage * perPage;
     return filteredApps.slice(start, start + perPage);
   }, [filteredApps, perPage, safePage]);
+
+  useEffect(() => {
+    if (activeIndex >= pageApps.length) {
+      setActiveIndex(Math.max(0, pageApps.length - 1));
+    }
+  }, [activeIndex, pageApps.length]);
 
   const handleToggleHook = async () => {
     const next = !status.launcher_hook_enabled;
@@ -227,19 +288,53 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     }
   };
 
-  const handleLaunch = async (app: LauncherAppItem, asAdmin: boolean) => {
-    setCtxMenu(null);
-    try {
-      await invoke("launch_shortcut", { lnkPath: app.lnk_path, asAdmin });
-      notify(
-        asAdmin
-          ? `Abriendo ${app.name} como administrador`
-          : `Abriendo ${app.name}`,
-      );
-    } catch (err) {
-      notify(`Error al abrir ${app.name}: ${String(err)}`);
-    }
-  };
+  const handleLaunch = useCallback(
+    async (app: LauncherAppItem, asAdmin: boolean) => {
+      setCtxMenu(null);
+      try {
+        await invoke("launch_shortcut", { lnkPath: app.lnk_path, asAdmin });
+        notify(
+          asAdmin
+            ? `Abriendo ${app.name} como administrador`
+            : `Abriendo ${app.name}`,
+        );
+      } catch (err) {
+        notify(`Error al abrir ${app.name}: ${String(err)}`);
+      }
+    },
+    [notify],
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select") {
+        return;
+      }
+      if (pageApps.length === 0) return;
+
+      const step = layout === "list" ? 1 : cols;
+      if (e.key === "ArrowRight") {
+        e.preventDefault();
+        setActiveIndex((prev) => Math.min(pageApps.length - 1, prev + 1));
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        setActiveIndex((prev) => Math.max(0, prev - 1));
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIndex((prev) => Math.min(pageApps.length - 1, prev + step));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIndex((prev) => Math.max(0, prev - step));
+      } else if (e.key === "Enter" && pageApps[activeIndex]) {
+        e.preventDefault();
+        void handleLaunch(pageApps[activeIndex], false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [activeIndex, cols, handleLaunch, layout, pageApps]);
 
   const handleTogglePin = (app: LauncherAppItem) => {
     setCtxMenu(null);
@@ -286,6 +381,14 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       className="flex flex-col h-full p-6 select-none overflow-hidden"
       onWheel={(e) => {
         if (Math.abs(e.deltaY) < 12) return;
+        const el = gridScrollRef.current;
+        if (el && el.scrollHeight > el.clientHeight + 2) {
+          const atTop = el.scrollTop <= 1;
+          const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+          if ((e.deltaY > 0 && !atBottom) || (e.deltaY < 0 && !atTop)) {
+            return;
+          }
+        }
         if (e.deltaY > 0 && safePage < totalPages - 1) setPage(safePage + 1);
         if (e.deltaY < 0 && safePage > 0) setPage(safePage - 1);
       }}
@@ -380,18 +483,47 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       {/* Panel de ajustes */}
       {showSettings && (
         <div
-          className="shrink-0 mb-4 p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-5 gap-4 text-xs"
+          className="shrink-0 mb-4 p-4 rounded-2xl border grid grid-cols-1 md:grid-cols-6 gap-4 text-xs"
           style={{
             backgroundColor: "var(--bg-card)",
             borderColor: "var(--border)",
           }}
         >
+          <div className="flex flex-col gap-1.5">
+            <span className="opacity-75">Diseño</span>
+            <div className="flex items-center gap-1">
+              {LAYOUT_OPTIONS.map((opt) => {
+                const Icon = opt.icon;
+                const active = layout === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateConfig({ launcher_layout: opt.id })}
+                    className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border transition-colors cursor-pointer"
+                    style={{
+                      backgroundColor: active
+                        ? "rgba(59, 130, 246, 0.16)"
+                        : "var(--bg-subtle)",
+                      borderColor: active
+                        ? "rgba(59, 130, 246, 0.45)"
+                        : "var(--border)",
+                      color: active ? "var(--accent-blue)" : "var(--text-secondary)",
+                    }}
+                    title={opt.label}
+                  >
+                    <Icon size={13} />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <label className="flex flex-col gap-1.5">
             <span className="opacity-75">Columnas: {cols}</span>
             <input
               type="range"
               min={4}
-              max={10}
+              max={8}
               value={cols}
               onChange={(e) =>
                 onUpdateConfig({ launcher_columns: Number(e.target.value) })
@@ -403,7 +535,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             <input
               type="range"
               min={2}
-              max={6}
+              max={5}
               value={rows}
               onChange={(e) =>
                 onUpdateConfig({ launcher_rows: Number(e.target.value) })
@@ -414,8 +546,8 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             <span className="opacity-75">Tamaño icono: {iconSize} px</span>
             <input
               type="range"
-              min={44}
-              max={80}
+              min={40}
+              max={64}
               step={4}
               value={iconSize}
               onChange={(e) =>
@@ -532,35 +664,156 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           </div>
         )}
 
-        <div className="flex-1 min-h-0 overflow-y-auto py-1.5 px-2">
+        <div ref={gridScrollRef} className="flex-1 min-h-0 overflow-y-auto py-1.5 px-2">
           {loading ? (
             <div className="h-full flex items-center justify-center text-sm opacity-70">
               Indexando aplicaciones e iconos limpios...
             </div>
           ) : pageApps.length === 0 ? (
-            <div className="h-full flex items-center justify-center text-sm opacity-70">
-              No se encontraron aplicaciones para esta vista.
+            <div className="h-full flex flex-col items-center justify-center gap-2 text-center px-6 opacity-75">
+              {category === "Frecuentes" ? (
+                <>
+                  <Flame size={22} className="opacity-60" />
+                  <p className="text-sm font-medium">Aún no hay aplicaciones frecuentes</p>
+                  <p className="text-xs opacity-75 max-w-sm">
+                    Abre aplicaciones desde el Launchpad o esta vista para que aparezcan aquí ordenadas por uso.
+                  </p>
+                </>
+              ) : category === "Recientes" ? (
+                <>
+                  <Clock size={22} className="opacity-60" />
+                  <p className="text-sm font-medium">Aún no hay aplicaciones recientes</p>
+                  <p className="text-xs opacity-75 max-w-sm">
+                    Las últimas aplicaciones abiertas desde Pulcro aparecerán aquí automáticamente.
+                  </p>
+                </>
+              ) : (
+                <p className="text-sm">No se encontraron aplicaciones para esta vista.</p>
+              )}
             </div>
-          ) : (
-            <div
-              className="grid gap-y-2.5 gap-x-3 w-full max-w-5xl mx-auto"
-              style={{
-                gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-              }}
-            >
-              {pageApps.map((app) => {
+          ) : layout === "list" ? (
+            <div className="flex flex-col gap-1.5 w-full max-w-3xl mx-auto">
+              {pageApps.map((app, idx) => {
                 const isHidden =
                   app.hidden ||
                   hiddenSet.has(app.lnk_path) ||
                   hiddenSet.has(app.name);
                 const isPinned = pinnedSet.has(app.lnk_path);
+                const isActive = idx === activeIndex;
+                const listIconSize = Math.min(36, Math.max(28, Math.round(iconSize * 0.68)));
+                const usage = usageMap[app.lnk_path];
                 return (
                   <div
                     key={app.lnk_path}
+                    onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => handleLaunch(app, false)}
                     onContextMenu={(e) => handleContextMenu(e, app)}
-                    className="group relative flex flex-col items-center gap-1.5 p-2 rounded-2xl transition-transform hover:scale-105 cursor-pointer"
-                    style={{ opacity: isHidden ? 0.45 : 1 }}
+                    className="group flex items-center gap-3 px-3 py-2 rounded-xl border transition-colors cursor-pointer"
+                    style={{
+                      opacity: isHidden ? 0.45 : 1,
+                      backgroundColor: isActive
+                        ? "rgba(59, 130, 246, 0.14)"
+                        : "var(--bg-card)",
+                      borderColor: isActive
+                        ? "rgba(59, 130, 246, 0.45)"
+                        : "var(--border)",
+                    }}
+                    title={app.name}
+                  >
+                    {app.icon_data_url ? (
+                      <div
+                        className="shrink-0 rounded-lg flex items-center justify-center"
+                        style={{
+                          width: `${listIconSize}px`,
+                          height: `${listIconSize}px`,
+                        }}
+                      >
+                        <img
+                          src={app.icon_data_url}
+                          alt={app.name}
+                          className="w-full h-full object-contain pointer-events-none"
+                          draggable={false}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className="shrink-0 rounded-lg flex items-center justify-center text-white font-bold"
+                        style={{
+                          width: `${listIconSize}px`,
+                          height: `${listIconSize}px`,
+                          fontSize: `${Math.round(listIconSize * 0.36)}px`,
+                          background: getGradientForName(app.name),
+                        }}
+                      >
+                        {getInitials(app.name)}
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="text-sm font-medium truncate">{app.name}</div>
+                      <div className="text-xs opacity-60 truncate">
+                        {app.target_category}
+                        {usage && usage.count > 0
+                          ? ` · ${usage.count} ${usage.count === 1 ? "apertura" : "aperturas"}`
+                          : ""}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTogglePin(app);
+                      }}
+                      className={`p-1.5 rounded-lg transition-opacity cursor-pointer ${
+                        isPinned
+                          ? "opacity-90 text-blue-500"
+                          : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
+                      }`}
+                      title={isPinned ? "Desfijar" : "Fijar"}
+                    >
+                      <Pin size={13} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              className={`grid w-full max-w-5xl mx-auto ${
+                layout === "compact" ? "gap-y-1.5 gap-x-2" : "gap-y-2.5 gap-x-3"
+              }`}
+              style={{
+                gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+              }}
+            >
+              {pageApps.map((app, idx) => {
+                const isHidden =
+                  app.hidden ||
+                  hiddenSet.has(app.lnk_path) ||
+                  hiddenSet.has(app.name);
+                const isPinned = pinnedSet.has(app.lnk_path);
+                const isActive = idx === activeIndex;
+                const renderIconSize =
+                  layout === "compact"
+                    ? Math.max(32, Math.round(iconSize * 0.8))
+                    : iconSize;
+                return (
+                  <div
+                    key={app.lnk_path}
+                    onMouseEnter={() => setActiveIndex(idx)}
+                    onClick={() => handleLaunch(app, false)}
+                    onContextMenu={(e) => handleContextMenu(e, app)}
+                    className={`group relative flex flex-col items-center rounded-2xl border transition-transform hover:scale-105 cursor-pointer ${
+                      layout === "compact" ? "gap-1 p-1.5" : "gap-1.5 p-2"
+                    }`}
+                    style={{
+                      opacity: isHidden ? 0.45 : 1,
+                      backgroundColor: isActive
+                        ? "rgba(59, 130, 246, 0.14)"
+                        : "transparent",
+                      borderColor: isActive
+                        ? "rgba(59, 130, 246, 0.45)"
+                        : "transparent",
+                    }}
                     title={app.name}
                   >
                     <button
@@ -583,8 +836,8 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                       <div
                         className="rounded-2xl flex items-center justify-center"
                         style={{
-                          width: `${iconSize}px`,
-                          height: `${iconSize}px`,
+                          width: `${renderIconSize}px`,
+                          height: `${renderIconSize}px`,
                         }}
                       >
                         <img
@@ -598,16 +851,20 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                       <div
                         className="rounded-2xl flex items-center justify-center text-white font-bold shadow-md"
                         style={{
-                          width: `${iconSize}px`,
-                          height: `${iconSize}px`,
-                          fontSize: `${Math.round(iconSize * 0.34)}px`,
+                          width: `${renderIconSize}px`,
+                          height: `${renderIconSize}px`,
+                          fontSize: `${Math.round(renderIconSize * 0.34)}px`,
                           background: getGradientForName(app.name),
                         }}
                       >
                         {getInitials(app.name)}
                       </div>
                     )}
-                    <span className="text-xs font-medium text-center leading-tight line-clamp-2 w-full">
+                    <span
+                      className={`font-medium text-center leading-tight w-full ${
+                        layout === "compact" ? "text-[11px] truncate" : "text-xs line-clamp-2"
+                      }`}
+                    >
                       {app.name}
                     </span>
                   </div>

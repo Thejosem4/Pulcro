@@ -1086,7 +1086,12 @@ pub fn list_launcher_apps(
 }
 
 #[tauri::command]
-pub fn launch_shortcut(lnk_path: String, as_admin: bool) -> Result<(), String> {
+pub fn launch_shortcut(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    lnk_path: String,
+    as_admin: bool,
+) -> Result<(), String> {
     let verb = if as_admin { "runas\0" } else { "open\0" };
     let verb_w: Vec<u16> = verb.encode_utf16().collect();
     let target_w: Vec<u16> = format!("{}\0", lnk_path).encode_utf16().collect();
@@ -1107,5 +1112,37 @@ pub fn launch_shortcut(lnk_path: String, as_admin: bool) -> Result<(), String> {
             ));
         }
     }
+
+    // Registrar uso solo cuando la apertura desde Pulcro tuvo éxito
+    let now_secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let updated = {
+        if let Ok(mut cfg) = state.config.lock() {
+            let entry = cfg.launcher_usage.entry(lnk_path).or_default();
+            entry.count = entry.count.saturating_add(1);
+            entry.last_used = now_secs;
+            let _ = crate::state::save_config_to_disk(&cfg);
+            Some(cfg.clone())
+        } else {
+            None
+        }
+    };
+    if let Some(cfg) = updated {
+        let _ = app.emit("config-updated", &cfg);
+    }
+
     Ok(())
+}
+
+#[tauri::command]
+pub fn clear_launcher_history(app: AppHandle, state: State<'_, AppState>) -> Result<crate::state::AppConfig, String> {
+    let mut cfg = state.config.lock().map_err(|e| e.to_string())?;
+    cfg.launcher_usage.clear();
+    crate::state::save_config_to_disk(&cfg)?;
+    let cloned = cfg.clone();
+    drop(cfg);
+    let _ = app.emit("config-updated", &cloned);
+    Ok(cloned)
 }

@@ -27,11 +27,13 @@ const DEFAULT_CONFIG: AppConfig = {
   fn_remap_enabled: false,
   launcher_columns: 6,
   launcher_rows: 4,
-  launcher_icon_size: 52,
+  launcher_icon_size: 48,
   hidden_apps: [],
   pinned_apps: [],
   launchpad_acrylic: true,
   show_filler_apps: false,
+  launcher_layout: "grid",
+  launcher_usage: {},
   keyboard_mappings: [],
 };
 
@@ -63,6 +65,13 @@ export default function App() {
       .then((cfg) => setConfig(cfg))
       .catch(() => {});
 
+    // Sincronización en vivo entre ventana "main" y "launchpad"
+    const unlistenUpdated = listen<AppConfig>("config-updated", (event) => {
+      if (event.payload) {
+        setConfig(event.payload);
+      }
+    });
+
     if (windowLabel === "launchpad") {
       document.documentElement.style.background = "transparent";
       document.body.style.background = "transparent";
@@ -72,6 +81,7 @@ export default function App() {
           .catch(() => {});
       });
       return () => {
+        unlistenUpdated.then((u) => u());
         unlistenCfg.then((u) => u());
       };
     }
@@ -85,6 +95,7 @@ export default function App() {
     });
 
     return () => {
+      unlistenUpdated.then((u) => u());
       unlistenPromise.then((u) => u());
     };
   }, [windowLabel]);
@@ -106,10 +117,10 @@ export default function App() {
   }, [config.theme]);
 
   const handleUpdateConfig = async (patch: Partial<AppConfig>) => {
-    const next = { ...config, ...patch };
-    setConfig(next);
+    setConfig((prev) => ({ ...prev, ...patch }));
     try {
-      await invoke("save_config", { config: next });
+      const updated = await invoke<AppConfig>("patch_config", { patch });
+      setConfig(updated);
     } catch {
       // Silencioso en modo navegador sin backend
     }

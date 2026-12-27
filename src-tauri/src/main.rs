@@ -24,7 +24,7 @@ fn get_config(state: State<'_, AppState>) -> Result<AppConfig, String> {
 }
 
 #[tauri::command]
-fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<(), String> {
+fn save_config(app: tauri::AppHandle, state: State<'_, AppState>, config: AppConfig) -> Result<(), String> {
     state
         .launcher_hook_enabled
         .store(config.launcher_hook_enabled, Ordering::Relaxed);
@@ -33,8 +33,37 @@ fn save_config(state: State<'_, AppState>, config: AppConfig) -> Result<(), Stri
         .store(config.fn_remap_enabled, Ordering::Relaxed);
     save_config_to_disk(&config)?;
     let mut guard = state.config.lock().map_err(|e| e.to_string())?;
-    *guard = config;
+    *guard = config.clone();
+    drop(guard);
+    let _ = app.emit("config-updated", &config);
     Ok(())
+}
+
+#[tauri::command]
+fn patch_config(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    patch: serde_json::Value,
+) -> Result<AppConfig, String> {
+    let mut guard = state.config.lock().map_err(|e| e.to_string())?;
+    let mut current_val = serde_json::to_value(&*guard).map_err(|e| e.to_string())?;
+    if let (Some(curr_obj), Some(patch_obj)) = (current_val.as_object_mut(), patch.as_object()) {
+        for (k, v) in patch_obj {
+            curr_obj.insert(k.clone(), v.clone());
+        }
+    }
+    let updated: AppConfig = serde_json::from_value(current_val).map_err(|e| e.to_string())?;
+    save_config_to_disk(&updated)?;
+    state
+        .launcher_hook_enabled
+        .store(updated.launcher_hook_enabled, Ordering::Relaxed);
+    state
+        .fn_remap_enabled
+        .store(updated.fn_remap_enabled, Ordering::Relaxed);
+    *guard = updated.clone();
+    drop(guard);
+    let _ = app.emit("config-updated", &updated);
+    Ok(updated)
 }
 
 static INSTANCE_MUTEX_HANDLE: AtomicUsize = AtomicUsize::new(0);
@@ -267,6 +296,7 @@ fn main() {
             // Core
             get_config,
             save_config,
+            patch_config,
             check_is_admin,
             elevate_self,
             open_config_folder,
@@ -300,6 +330,7 @@ fn main() {
             modules::hooks::set_fn_remap,
             modules::hooks::list_launcher_apps,
             modules::hooks::launch_shortcut,
+            modules::hooks::clear_launcher_history,
             modules::hooks::open_launchpad_overlay,
             modules::hooks::hide_launchpad_overlay,
             modules::hooks::run_system_action,
