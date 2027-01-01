@@ -505,7 +505,7 @@ fn base64_encode(data: &[u8]) -> String {
     out
 }
 
-fn expand_env_vars(input: &str) -> String {
+pub(crate) fn expand_env_vars(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut rest = input;
     while let Some(start) = rest.find('%') {
@@ -724,7 +724,7 @@ pub(crate) fn extract_icon_from_spec(spec: &str, size: i32) -> Option<String> {
 
 /// Resuelve el destino del .lnk con IShellLinkW y extrae un icono limpio (64x64) sin flecha de acceso directo.
 /// Usa SHGetFileInfoW únicamente como fallback para accesos especiales sin archivo ejecutable directo.
-fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
+pub(crate) fn extract_shortcut_icon_data_url(lnk_path: &str) -> Option<String> {
     let lnk_w: Vec<u16> = format!("{}\0", lnk_path).encode_utf16().collect();
     unsafe {
         // 1. Intentar resolver destino/icono con IShellLinkW + PrivateExtractIconsW (sin flecha de acceso directo)

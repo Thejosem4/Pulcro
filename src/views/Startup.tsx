@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Rocket,
@@ -42,6 +42,7 @@ export default function Startup() {
   const [loading, setLoading] = useState<boolean>(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState<string>("");
+  const deferredQuery = useDeferredValue(query);
   const [filterEnabled, setFilterEnabled] = useState<
     "all" | "enabled" | "disabled"
   >("all");
@@ -70,6 +71,7 @@ export default function Startup() {
     const next = !item.enabled;
     setBusyId(item.id);
     setFeedback(null);
+    const label = item.display_name || item.name;
     try {
       const actual = await invoke<boolean>("toggle_startup_item", {
         id: item.id,
@@ -81,13 +83,13 @@ export default function Startup() {
       setFeedback({
         type: "success",
         text: actual
-          ? `"${item.name}" habilitado en el inicio.`
-          : `"${item.name}" deshabilitado sin borrar su entrada.`,
+          ? `"${label}" habilitado en el inicio.`
+          : `"${label}" deshabilitado sin borrar su entrada.`,
       });
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo modificar "${item.name}": ${String(err)}`,
+        text: `No se pudo modificar "${label}": ${String(err)}`,
       });
     } finally {
       setBusyId(null);
@@ -95,19 +97,20 @@ export default function Startup() {
   };
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return items.filter((it) => {
       if (filterEnabled === "enabled" && !it.enabled) return false;
       if (filterEnabled === "disabled" && it.enabled) return false;
       if (!q) return true;
       return (
+        (it.display_name?.toLowerCase().includes(q) ?? false) ||
         it.name.toLowerCase().includes(q) ||
         it.publisher.toLowerCase().includes(q) ||
         it.command.toLowerCase().includes(q) ||
         it.location.toLowerCase().includes(q)
       );
     });
-  }, [items, query, filterEnabled]);
+  }, [items, deferredQuery, filterEnabled]);
 
   const enabledCount = items.filter((i) => i.enabled).length;
 
@@ -276,24 +279,70 @@ export default function Startup() {
                 filtered.map((item) => {
                   const meta = IMPACT_META[item.impact] ?? IMPACT_META.desconocido;
                   const isBusy = busyId === item.id;
+                  const displayName = item.display_name || item.name;
+                  const initial = displayName.trim().charAt(0).toUpperCase() || "?";
                   return (
                     <tr
                       key={item.id}
                       className="transition-colors hover:bg-[var(--bg-hover)]"
+                      style={{
+                        contentVisibility: "auto",
+                        containIntrinsicSize: "0 56px",
+                      }}
                     >
                       <td className="py-3.5 px-4 align-top">
-                        <div
-                          className="font-medium"
-                          style={{ color: "var(--text-primary, #f4f4f5)" }}
-                        >
-                          {item.name}
-                        </div>
-                        <div
-                          className="inline-flex items-center gap-1 text-[11px] mt-0.5"
-                          style={{ color: "var(--text-secondary, #a1a1aa)" }}
-                        >
-                          <FolderOpen className="w-3 h-3" />
-                          {item.location}
+                        <div className="flex items-start gap-3">
+                          <div
+                            className="w-8 h-8 rounded-lg shrink-0 flex items-center justify-center border overflow-hidden"
+                            style={{
+                              backgroundColor: item.icon_data_url
+                                ? "var(--bg-card, rgba(255,255,255,0.04))"
+                                : "var(--bg-active)",
+                              borderColor:
+                                "var(--border-color, rgba(255,255,255,0.08))",
+                              color: "var(--accent-blue)",
+                            }}
+                          >
+                            {item.icon_data_url ? (
+                              <img
+                                src={item.icon_data_url}
+                                alt=""
+                                className="w-6 h-6 object-contain"
+                                loading="lazy"
+                                decoding="async"
+                              />
+                            ) : (
+                              <span className="text-xs font-semibold">
+                                {initial}
+                              </span>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <div
+                              className="font-medium truncate"
+                              style={{ color: "var(--text-primary, #f4f4f5)" }}
+                            >
+                              {displayName}
+                            </div>
+                            {item.display_name &&
+                              item.display_name !== item.name && (
+                                <div
+                                  className="text-[11px] opacity-60 truncate"
+                                  style={{
+                                    color: "var(--text-secondary, #a1a1aa)",
+                                  }}
+                                >
+                                  {item.name}
+                                </div>
+                              )}
+                            <div
+                              className="inline-flex items-center gap-1 text-[11px] mt-0.5"
+                              style={{ color: "var(--text-secondary, #a1a1aa)" }}
+                            >
+                              <FolderOpen className="w-3 h-3 shrink-0" />
+                              {item.location}
+                            </div>
+                          </div>
                         </div>
                       </td>
                       <td className="py-3.5 px-4 align-top max-w-xs">
@@ -319,7 +368,7 @@ export default function Startup() {
                           type="button"
                           role="switch"
                           aria-checked={item.enabled}
-                          aria-label={`Alternar ${item.name}`}
+                          aria-label={`Alternar ${displayName}`}
                           disabled={isBusy}
                           onClick={() => handleToggle(item)}
                           className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 cursor-pointer disabled:opacity-50 ${

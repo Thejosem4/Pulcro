@@ -1,19 +1,129 @@
 use crate::modules::jobs::JobTask;
 use crate::state::AppState;
+use once_cell::sync::Lazy;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::fs;
 use std::os::windows::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
 use tauri::{AppHandle, State};
 use walkdir::WalkDir;
 use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
 use winreg::RegKey;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+static APP_SIZE_CACHE: Lazy<Mutex<HashMap<String, u64>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+fn normalize_path_key(path: &Path) -> String {
+    path.to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .to_ascii_lowercase()
+}
+
+fn is_safe_app_folder(path: &Path) -> bool {
+    let raw = path.as_os_str().to_string_lossy();
+    let trimmed = raw.trim().trim_end_matches(['\\', '/']);
+    if trimmed.is_empty() {
+        return false;
+    }
+
+    if let Ok(home) = env::var("USERPROFILE").or_else(|_| env::var("HOME")) {
+        let home_norm = home.trim().trim_end_matches(['\\', '/']).to_ascii_lowercase();
+        if !home_norm.is_empty() && trimmed.to_ascii_lowercase() == home_norm {
+            return false;
+        }
+    }
+
+    let normals: Vec<String> = path
+        .components()
+        .filter_map(|c| match c {
+            Component::Normal(os) => Some(os.to_string_lossy().to_ascii_lowercase()),
+            _ => None,
+        })
+        .collect();
+
+    // Rechazar raíces de unidad y rutas con menos de 2 componentes normales
+    if normals.len() < 2 {
+        return false;
+    }
+
+    let first = normals[0].as_str();
+    if matches!(first, "windows" | "system32" | "syswow64") {
+        return false;
+    }
+
+    // Rechazar exacto C:\Users\<Usuario>
+    if first == "users" && normals.len() == 2 {
+        return false;
+    }
+
+    true
+}
+
+fn folder_size_capped(dir: &Path, max_files: usize, max_depth: usize) -> u64 {
+    let mut total = 0u64;
+    let mut files = 0usize;
+    for entry in WalkDir::new(dir)
+        .follow_links(false)
+        .max_depth(max_depth)
+        .into_iter()
+        .flatten()
+    {
+        if entry.file_type().is_file() {
+            if let Ok(meta) = entry.metadata() {
+                total = total.saturating_add(meta.len());
+            }
+            files += 1;
+            if files >= max_files {
+                break;
+            }
+        }
+    }
+    total
+}
+
+fn cached_folder_size_kb(dir: &Path, max_files: usize, max_depth: usize) -> u64 {
+    let key = normalize_path_key(dir);
+    if let Ok(cache) = APP_SIZE_CACHE.lock() {
+        if let Some(&kb) = cache.get(&key) {
+            return kb;
+        }
+    }
+
+    let kb = folder_size_capped(dir, max_files, max_depth) / 1024;
+    if let Ok(mut cache) = APP_SIZE_CACHE.lock() {
+        cache.insert(key, kb);
+    }
+    kb
+}
+
+fn extract_exe_parent_dir(icon_spec: &str) -> Option<PathBuf> {
+    let trimmed = icon_spec.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let raw_path = if let Some((left, right)) = trimmed.rsplit_once(',') {
+        if right.trim().parse::<i32>().is_ok() {
+            left.trim()
+        } else {
+            trimmed
+        }
+    } else {
+        trimmed
+    };
+    let clean = crate::modules::hooks::expand_env_vars(raw_path.trim_matches('"').trim());
+    if !clean.to_ascii_lowercase().ends_with(".exe") {
+        return None;
+    }
+    let parent = Path::new(&clean).parent()?;
+    Some(parent.to_path_buf())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InstalledApp {
@@ -349,6 +459,16 @@ Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne '
             let logo_rel = item.logo_path.unwrap_or_default();
             let icon_data_url = resolve_uwp_logo(&install_location, &logo_rel);
             let bloat = is_bloatware(&pkg_name, &nice_name);
+            let size_kb = if !install_location.is_empty() {
+                let dir = Path::new(&install_location);
+                if is_safe_app_folder(dir) && dir.is_dir() {
+                    cached_folder_size_kb(dir, 10_000, 6)
+                } else {
+                    0
+                }
+            } else {
+                0
+            };
 
             Some(InstalledApp {
                 id: full_name.clone(),
@@ -358,7 +478,7 @@ Get-AppxPackage | Where-Object { -not $_.IsFramework -and $_.SignatureKind -ne '
                 app_type: "uwp".to_string(),
                 install_location,
                 uninstall_string: full_name,
-                size_kb: 0,
+                size_kb,
                 is_bloatware_suggested: bloat,
                 icon_data_url,
             })
@@ -403,6 +523,18 @@ pub async fn list_installed_apps() -> Result<Vec<InstalledApp>, String> {
                 if !icon_spec.is_empty() {
                     app.icon_data_url =
                         crate::modules::hooks::extract_icon_from_spec(&icon_spec, 32);
+                }
+                if app.size_kb == 0 {
+                    let candidate = if !app.install_location.trim().is_empty() {
+                        Some(PathBuf::from(app.install_location.trim()))
+                    } else {
+                        extract_exe_parent_dir(&icon_spec)
+                    };
+                    if let Some(dir) = candidate {
+                        if is_safe_app_folder(&dir) && dir.is_dir() {
+                            app.size_kb = cached_folder_size_kb(&dir, 15_000, 8);
+                        }
+                    }
                 }
                 app
             })
@@ -827,4 +959,27 @@ pub async fn delete_leftovers(paths: Vec<String>) -> Result<DeleteLeftoversResul
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn is_safe_app_folder_filters_system_roots() {
+        assert!(!is_safe_app_folder(Path::new("")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Windows")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Windows\System32")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Windows\SysWOW64")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Program Files")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Program Files (x86)")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\ProgramData")));
+        assert!(!is_safe_app_folder(Path::new(r"C:\Users\User")));
+
+        assert!(is_safe_app_folder(Path::new(r"C:\Program Files\MyApp")));
+        assert!(is_safe_app_folder(Path::new(
+            r"C:\Users\User\AppData\Local\Discord"
+        )));
+    }
 }
