@@ -173,11 +173,13 @@ pub fn kill_process_tree(pid: u32) -> Result<u32, String> {
         return Err("No puedes finalizar Pulcro Suite desde aquí.".to_string());
     }
 
-    let (_, parent_map) = snapshot_thread_and_parent_maps();
+    // A process tree is destructive; use a fresh ancestry snapshot instead of
+    // the short-lived inventory used by the read-only metrics and list views.
+    let inventory = crate::modules::telemetry::refresh_process_inventory_snapshot();
 
     // Construir mapa padre -> hijos
     let mut children_map: HashMap<u32, Vec<u32>> = HashMap::new();
-    for (&child, &parent) in &parent_map {
+    for (&child, &parent) in &inventory.parents_by_pid {
         children_map.entry(parent).or_default().push(child);
     }
 

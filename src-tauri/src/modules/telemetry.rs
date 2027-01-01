@@ -134,6 +134,18 @@ pub fn process_inventory_snapshot() -> Arc<ProcessInventorySnapshot> {
     snapshot
 }
 
+/// Capture current process ancestry for destructive tree operations and refresh
+/// the shared cache so subsequent read-only consumers can reuse this snapshot.
+pub fn refresh_process_inventory_snapshot() -> Arc<ProcessInventorySnapshot> {
+    let Ok(mut cached) = PROCESS_INVENTORY.lock() else {
+        return Arc::new(capture_process_inventory());
+    };
+
+    let snapshot = Arc::new(capture_process_inventory());
+    *cached = Some((Instant::now(), Arc::clone(&snapshot)));
+    snapshot
+}
+
 fn count_processes_and_threads() -> (u32, u32) {
     let snapshot = process_inventory_snapshot();
     (snapshot.process_count, snapshot.thread_count)
