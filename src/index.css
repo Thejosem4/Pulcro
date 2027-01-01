@@ -151,6 +151,107 @@
   --shadow-lg: 0 10px 26px rgba(15, 23, 42, 0.1);
 }
 
+/* Gráficas y medidores: superficies compartidas entre temas y texto legible en tamaños estrechos. */
+.pulcro-chart-card,
+.pulcro-gauge-card {
+  min-width: 0;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg, 16px);
+}
+
+.pulcro-chart-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+}
+
+.pulcro-chart-heading,
+.pulcro-chart-heading-main {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+
+.pulcro-chart-heading {
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.pulcro-chart-heading-main {
+  flex-wrap: wrap;
+}
+
+.pulcro-chart-title,
+.pulcro-chart-value {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.pulcro-chart-title {
+  font-size: 14px;
+}
+
+.pulcro-chart-value {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pulcro-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+
+.pulcro-chart-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.pulcro-chart-legend-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+}
+
+.pulcro-chart-plot {
+  width: 100%;
+  min-width: 0;
+}
+
+.pulcro-gauge-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px;
+}
+
+.pulcro-gauge-progress {
+  transition: stroke-dashoffset 450ms ease, stroke 300ms ease;
+}
+
+@media (max-width: 480px) {
+  .pulcro-chart-card {
+    padding: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulcro-gauge-progress {
+    transition: none;
+  }
+}
+
 /* ==========================================================================
    Base
    ========================================================================== */
