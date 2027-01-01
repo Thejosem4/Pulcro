@@ -15,3 +15,9 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 *.log
+*.tmp
+
+# Local transcripts / scratch exports
+transcript_full.jsonl
+CONVERSACION_EXPORT.md
+src-tauri/tauri.*.local.json
