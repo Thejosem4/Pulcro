@@ -257,6 +257,8 @@ export default function Privacy() {
   const [capturingBaseline, setCapturingBaseline] = useState<boolean>(false);
   const [measuringImpact, setMeasuringImpact] = useState<boolean>(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [elevating, setElevating] = useState(false);
 
   // Confirmación de restauración
   const [confirmRestore, setConfirmRestore] = useState<boolean>(false);
@@ -323,6 +325,36 @@ export default function Privacy() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    let active = true;
+    invoke<boolean>("check_is_admin")
+      .then((admin) => {
+        if (active) setIsAdmin(admin);
+      })
+      .catch(() => {
+        if (active) setIsAdmin(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleElevate = async () => {
+    setElevating(true);
+    try {
+      await invoke<void>("elevate_self");
+    } catch (err) {
+      setFeedback({
+        type: "error",
+        text: tr(
+          `No se pudo reiniciar Pulcro como administrador: ${String(err)}`,
+          `Could not restart Pulcro as administrator: ${String(err)}`,
+        ),
+      });
+      setElevating(false);
+    }
+  };
 
   const applyBatchResult = useCallback(
     async (actionLabel: string, result: PrivacyApplyResult) => {
@@ -414,6 +446,11 @@ export default function Privacy() {
           `Could not change "${localizedTitle}": ${String(err)}`,
         ),
       });
+      try {
+        setSummary(await invoke<PrivacySummary>("get_privacy_status"));
+      } catch {
+        // Conservamos el último estado visible si la lectura de verificación falla.
+      }
     } finally {
       setBusyId(null);
     }
@@ -857,6 +894,46 @@ export default function Privacy() {
           </button>
         </div>
       </div>
+
+      {isAdmin === false &&
+        summary?.items.some((item) => item.preview.target.startsWith("HKLM\\")) && (
+          <div
+            className="rounded-xl px-4 py-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+            style={{
+              backgroundColor: "var(--accent-amber-soft)",
+              borderColor: "var(--accent-amber)",
+            }}
+            role="status"
+          >
+            <div className="flex items-start gap-2.5 text-sm">
+              <ShieldAlert
+                className="w-4 h-4 mt-0.5 shrink-0"
+                style={{ color: "var(--accent-amber)" }}
+              />
+              <span style={{ color: "var(--text-primary)" }}>
+                {tr(
+                  "Algunos ajustes de Privacidad escriben en HKLM y requieren permisos de administrador. Después de elevar Pulcro, vuelve a aplicar el ajuste.",
+                  "Some Privacy settings write to HKLM and require administrator access. After elevating Pulcro, apply the setting again.",
+                )}
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={handleElevate}
+              disabled={elevating}
+              className="btn btn-sm shrink-0"
+              style={{
+                backgroundColor: "var(--accent-amber)",
+                color: "var(--accent-contrast)",
+              }}
+            >
+              <Shield className="w-3.5 h-3.5" />
+              {elevating
+                ? tr("Reiniciando...", "Restarting...")
+                : tr("Reiniciar como administrador", "Restart as administrator")}
+            </button>
+          </div>
+        )}
 
       {/* Confirmación inline de restauración */}
       {confirmRestore && (
