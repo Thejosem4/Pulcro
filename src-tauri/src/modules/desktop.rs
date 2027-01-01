@@ -128,6 +128,25 @@ fn write_hkcu_u32(subkey: &str, name: &str, val: u32) -> Result<(), String> {
         .map_err(|e| format!("No se pudo escribir {name}: {e}"))
 }
 
+fn set_taskbar_widgets(enabled: bool) -> Result<(), String> {
+    let value = if enabled { 1u32 } else { 0u32 };
+    match write_hkcu_u32(ADV_PATH, "TaskbarDa", value) {
+        Ok(()) => {
+            if read_hkcu_u32(ADV_PATH, "TaskbarDa", 1) == value {
+                Ok(())
+            } else {
+                Err(
+                    "Windows no confirmó el cambio de TaskbarDa. Cámbialo manualmente en Configuración → Personalización → Barra de tareas → Widgets."
+                        .into(),
+                )
+            }
+        }
+        Err(e) => Err(format!(
+            "Windows 11 protege el valor TaskbarDa (UCPD) incluso como Administrador. Cámbialo manualmente en Configuración → Personalización → Barra de tareas → Widgets ({e})"
+        )),
+    }
+}
+
 fn delete_hkcu_value(subkey: &str, name: &str) {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     if let Ok(key) = hkcu.open_subkey_with_flags(subkey, KEY_WRITE) {
@@ -679,13 +698,8 @@ pub async fn apply_desktop_setting(
                 write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", v)?;
             }
             "show_widgets" => {
-                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
-                // Windows 11 (23H2/24H2/26H2) bloquea TaskbarDa mediante UCPD incluso como Administrador.
-                if let Err(e) = write_hkcu_u32(ADV_PATH, "TaskbarDa", v) {
-                    return Err(format!(
-                        "Windows 11 protege el valor TaskbarDa (UCPD) incluso como Administrador. Cámbialo manualmente en Configuración → Personalización → Barra de tareas → Widgets ({e})"
-                    ));
-                }
+                let enabled = value.as_bool().unwrap_or(true);
+                set_taskbar_widgets(enabled)?;
             }
             "transparency_enabled" => {
                 let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
@@ -762,31 +776,34 @@ pub async fn apply_desktop_preset(preset: String) -> Result<DesktopState, String
     tauri::async_runtime::spawn_blocking(move || {
         ensure_backup_exists()?;
 
-        match preset.as_str() {
+        let widgets_err = match preset.as_str() {
             "minimal" => {
                 write_hkcu_u32(ADV_PATH, "HideIcons", 1)?;
                 sync_desktop_icons_visibility(true);
                 write_hkcu_u32(ADV_PATH, "TaskbarAl", 1)?;
                 write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 1)?;
                 write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
-                let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", 0);
                 write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", 0)?;
                 write_hkcu_u32(PERSONALIZE_PATH, "SystemUsesLightTheme", 0)?;
                 write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 1)?;
+                set_taskbar_widgets(false).err()
             }
             "ultralight" => {
                 write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 0)?;
                 write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
-                let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", 0);
                 write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 0)?;
                 let _ = write_hkcu_u32(ADV_PATH, "TaskbarAnimations", 0);
                 let _ = write_hkcu_u32(ADV_PATH, "ListviewShadow", 0);
                 let _ = write_hkcu_u32(VISUAL_FX_PATH, "VisualFXSetting", 2);
+                set_taskbar_widgets(false).err()
             }
             _ => return Err("Preset de escritorio desconocido".into()),
-        }
+        };
 
         notify_shell_changed();
+        if let Some(e) = widgets_err {
+            return Err(format!("Perfil aplicado parcialmente. {e}"));
+        }
         Ok(read_state_internal())
     })
     .await
@@ -818,7 +835,7 @@ pub async fn restore_desktop_backup() -> Result<DesktopState, String> {
         write_hkcu_u32(ADV_PATH, "TaskbarAl", b.taskbar_al)?;
         write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", b.searchbox_taskbar_mode)?;
         write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", b.show_task_view_button)?;
-        let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", b.taskbar_da);
+        let widgets_err = set_taskbar_widgets(b.taskbar_da == 1).err();
         if let Some(vfx) = b.visual_fx_setting {
             let _ = write_hkcu_u32(VISUAL_FX_PATH, "VisualFXSetting", vfx);
         }
@@ -861,6 +878,9 @@ pub async fn restore_desktop_backup() -> Result<DesktopState, String> {
         }
 
         notify_shell_changed();
+        if let Some(e) = widgets_err {
+            return Err(format!("Respaldo restaurado parcialmente. {e}"));
+        }
         Ok(read_state_internal())
     })
     .await
