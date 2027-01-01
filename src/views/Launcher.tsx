@@ -116,21 +116,77 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     app: LauncherAppItem;
   } | null>(null);
   const gridScrollRef = useRef<HTMLDivElement>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const sliderTimersRef = useRef<{
+    cols: number | null;
+    rows: number | null;
+    iconSize: number | null;
+  }>({ cols: null, rows: null, iconSize: null });
 
   const layout: LauncherLayout =
     config.launcher_layout === "compact" || config.launcher_layout === "list"
       ? config.launcher_layout
       : "grid";
-  const cols = Math.max(4, Math.min(8, config.launcher_columns || 6));
-  const rows = Math.max(2, Math.min(5, config.launcher_rows || 4));
-  const iconSize = Math.max(40, Math.min(64, config.launcher_icon_size || 48));
+  const cfgCols = Math.max(4, Math.min(8, config.launcher_columns || 6));
+  const cfgRows = Math.max(2, Math.min(5, config.launcher_rows || 4));
+  const cfgIconSize = Math.max(40, Math.min(64, config.launcher_icon_size || 48));
+
+  const [cols, setCols] = useState(cfgCols);
+  const [rows, setRows] = useState(cfgRows);
+  const [iconSize, setIconSize] = useState(cfgIconSize);
+
+  useEffect(() => {
+    setCols(cfgCols);
+  }, [cfgCols]);
+
+  useEffect(() => {
+    setRows(cfgRows);
+  }, [cfgRows]);
+
+  useEffect(() => {
+    setIconSize(cfgIconSize);
+  }, [cfgIconSize]);
+
+  useEffect(() => {
+    const timers = sliderTimersRef.current;
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+      if (timers.cols !== null) window.clearTimeout(timers.cols);
+      if (timers.rows !== null) window.clearTimeout(timers.rows);
+      if (timers.iconSize !== null) window.clearTimeout(timers.iconSize);
+    };
+  }, []);
+
+  const scheduleSliderUpdate = useCallback(
+    (
+      key: "cols" | "rows" | "iconSize",
+      patch: Partial<AppConfig>,
+    ) => {
+      const timers = sliderTimersRef.current;
+      if (timers[key] !== null) {
+        window.clearTimeout(timers[key]!);
+      }
+      timers[key] = window.setTimeout(() => {
+        timers[key] = null;
+        onUpdateConfig(patch);
+      }, 150);
+    },
+    [onUpdateConfig],
+  );
+
   const perPage = layout === "list" ? Math.max(6, rows * 3) : cols * rows;
   const acrylicOn = config.launchpad_acrylic ?? true;
   const showFiller = config.show_filler_apps ?? false;
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToast((prev) => (prev === msg ? null : prev));
     }, 2400);
   }, []);
@@ -527,9 +583,11 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               min={4}
               max={8}
               value={cols}
-              onChange={(e) =>
-                onUpdateConfig({ launcher_columns: Number(e.target.value) })
-              }
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setCols(next);
+                scheduleSliderUpdate("cols", { launcher_columns: next });
+              }}
             />
           </label>
           <label className="flex flex-col gap-1.5">
@@ -539,9 +597,11 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               min={2}
               max={5}
               value={rows}
-              onChange={(e) =>
-                onUpdateConfig({ launcher_rows: Number(e.target.value) })
-              }
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setRows(next);
+                scheduleSliderUpdate("rows", { launcher_rows: next });
+              }}
             />
           </label>
           <label className="flex flex-col gap-1.5">
@@ -552,9 +612,11 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               max={64}
               step={4}
               value={iconSize}
-              onChange={(e) =>
-                onUpdateConfig({ launcher_icon_size: Number(e.target.value) })
-              }
+              onChange={(e) => {
+                const next = Number(e.target.value);
+                setIconSize(next);
+                scheduleSliderUpdate("iconSize", { launcher_icon_size: next });
+              }}
             />
           </label>
           <label className="flex items-center gap-2 cursor-pointer">
@@ -733,6 +795,8 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                         <img
                           src={app.icon_data_url}
                           alt={app.name}
+                          loading="lazy"
+                          decoding="async"
                           className="w-full h-full object-contain pointer-events-none"
                           draggable={false}
                         />
@@ -847,7 +911,9 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                         <img
                           src={app.icon_data_url}
                           alt={app.name}
-                          className="w-full h-full object-contain pointer-events-none drop-shadow"
+                          loading="lazy"
+                          decoding="async"
+                          className="w-full h-full object-contain pointer-events-none"
                           draggable={false}
                         />
                       </div>

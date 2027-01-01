@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Monitor,
@@ -66,6 +66,20 @@ export default function Settings({
   onUpdateConfig,
 }: SettingsProps) {
   const activeAccent = (config.accent_color || "#3b82f6").toLowerCase();
+  const [accentPreview, setAccentPreview] = useState(activeAccent);
+  const accentTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    setAccentPreview(activeAccent);
+  }, [activeAccent]);
+
+  useEffect(() => {
+    return () => {
+      if (accentTimerRef.current !== null) {
+        window.clearTimeout(accentTimerRef.current);
+      }
+    };
+  }, []);
   const [openingFolder, setOpeningFolder] = useState(false);
   const [folderFeedback, setFolderFeedback] = useState<{
     type: "ok" | "error";
@@ -305,7 +319,14 @@ export default function Settings({
                 <button
                   key={preset.hex}
                   type="button"
-                  onClick={() => onUpdateConfig({ accent_color: preset.hex })}
+                  onClick={() => {
+                    if (accentTimerRef.current !== null) {
+                      window.clearTimeout(accentTimerRef.current);
+                      accentTimerRef.current = null;
+                    }
+                    setAccentPreview(preset.hex.toLowerCase());
+                    onUpdateConfig({ accent_color: preset.hex });
+                  }}
                   className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer"
                   style={{
                     backgroundColor: selected
@@ -340,8 +361,18 @@ export default function Settings({
             >
               <input
                 type="color"
-                value={/^#[0-9a-f]{6}$/i.test(activeAccent) ? activeAccent : "#3b82f6"}
-                onChange={(e) => onUpdateConfig({ accent_color: e.target.value })}
+                value={/^#[0-9a-f]{6}$/i.test(accentPreview) ? accentPreview : "#3b82f6"}
+                onChange={(e) => {
+                  const nextColor = e.target.value;
+                  setAccentPreview(nextColor.toLowerCase());
+                  if (accentTimerRef.current !== null) {
+                    window.clearTimeout(accentTimerRef.current);
+                  }
+                  accentTimerRef.current = window.setTimeout(() => {
+                    accentTimerRef.current = null;
+                    onUpdateConfig({ accent_color: nextColor });
+                  }, 150);
+                }}
                 className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
               />
               <span>Personalizado</span>

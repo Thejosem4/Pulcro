@@ -99,6 +99,8 @@ export default function LaunchpadOverlay({
   );
   const inputRef = useRef<HTMLInputElement>(null);
   const gridScrollRef = useRef<HTMLDivElement>(null);
+  const hasLoadedRef = useRef(false);
+  const loadingRef = useRef(false);
 
   const cols = Math.max(4, Math.min(8, config.launcher_columns || 6));
   const rows = Math.max(2, Math.min(5, config.launcher_rows || 4));
@@ -108,6 +110,8 @@ export default function LaunchpadOverlay({
   const acrylicOn = config.launchpad_acrylic ?? true;
 
   const loadApps = useCallback(async (forceRefresh = false) => {
+    if (loadingRef.current && !forceRefresh) return;
+    loadingRef.current = true;
     if (forceRefresh) setRefreshing(true);
     try {
       if (forceRefresh) {
@@ -116,10 +120,12 @@ export default function LaunchpadOverlay({
       const list = await invoke<LauncherAppItem[]>("list_launcher_apps", {
         refresh: forceRefresh,
       });
+      hasLoadedRef.current = true;
       setApps(list);
     } catch {
       // Silencioso
     } finally {
+      loadingRef.current = false;
       if (forceRefresh) setRefreshing(false);
     }
   }, []);
@@ -130,19 +136,15 @@ export default function LaunchpadOverlay({
   }, []);
 
   useEffect(() => {
-    loadApps(false);
     const unlisten = listen("launchpad-opened", () => {
       setQuery("");
       setCategory("Todas");
       setPage(0);
       setSelectedIdx(0);
       setConfirmPower(null);
-      setApps((prev) => {
-        if (prev.length === 0) {
-          void loadApps(false);
-        }
-        return prev;
-      });
+      if (!hasLoadedRef.current && !loadingRef.current) {
+        void loadApps(false);
+      }
       window.setTimeout(() => inputRef.current?.focus(), 30);
     });
     return () => {
@@ -453,6 +455,8 @@ export default function LaunchpadOverlay({
                     <img
                       src={app.icon_data_url}
                       alt={app.name}
+                      loading="lazy"
+                      decoding="async"
                       style={{ width: listIcon, height: listIcon }}
                       className="object-contain shrink-0 pointer-events-none"
                       draggable={false}
@@ -550,7 +554,9 @@ export default function LaunchpadOverlay({
                       <img
                         src={app.icon_data_url}
                         alt={app.name}
-                        className="w-full h-full object-contain pointer-events-none drop-shadow"
+                        loading="lazy"
+                        decoding="async"
+                        className="w-full h-full object-contain pointer-events-none"
                         draggable={false}
                       />
                     </div>

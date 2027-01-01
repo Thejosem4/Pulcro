@@ -2,9 +2,9 @@ use crate::state::AppState;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{DiskKind, System};
 use tauri::State;
 use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -63,6 +63,7 @@ pub struct FreeRamResult {
 
 static LAST_NET_SAMPLE: Lazy<Mutex<Option<Instant>>> = Lazy::new(|| Mutex::new(None));
 static LAST_METRICS: Lazy<Mutex<Option<LiveMetrics>>> = Lazy::new(|| Mutex::new(None));
+static LAST_DISK_REFRESH_MS: AtomicU64 = AtomicU64::new(0);
 
 fn get_uptime_secs() -> u64 {
     unsafe { GetTickCount64() / 1000 }
@@ -243,169 +244,193 @@ pub fn get_system_info(state: State<'_, AppState>) -> Result<SystemInfoSummary, 
 }
 
 #[tauri::command]
-pub fn get_live_metrics(state: State<'_, AppState>) -> Result<LiveMetrics, String> {
-    // Regla innegociable: pausar polling cuando la ventana no está enfocada o está en la bandeja
-    if !state.polling_active.load(Ordering::Relaxed) {
-        if let Ok(guard) = LAST_METRICS.lock() {
-            if let Some(ref last) = *guard {
-                return Ok(last.clone());
+pub async fn get_live_metrics(state: State<'_, AppState>) -> Result<LiveMetrics, String> {
+    let polling_active = state.polling_active.clone();
+    let sys_arc = state.sys.clone();
+    let disks_arc = state.disks.clone();
+    let networks_arc = state.networks.clone();
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<LiveMetrics, String> {
+        // Regla innegociable: pausar polling cuando la ventana no está enfocada o está en la bandeja
+        if !polling_active.load(Ordering::Relaxed) {
+            if let Ok(guard) = LAST_METRICS.lock() {
+                if let Some(ref last) = *guard {
+                    return Ok(last.clone());
+                }
             }
         }
-    }
 
-    let mut sys = state.sys.lock().map_err(|e| e.to_string())?;
-    sys.refresh_cpu_all();
-    sys.refresh_memory();
+        let mut sys = sys_arc.lock().map_err(|e| e.to_string())?;
+        sys.refresh_cpu_all();
+        sys.refresh_memory();
 
-    let cpu_global = sys.global_cpu_usage();
-    let cpu_per_core: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
-    let cpu_freq_mhz = sys.cpus().first().map(|c| c.frequency()).unwrap_or(0);
+        let cpu_global = sys.global_cpu_usage();
+        let cpu_per_core: Vec<f32> = sys.cpus().iter().map(|c| c.cpu_usage()).collect();
+        let cpu_freq_mhz = sys.cpus().first().map(|c| c.frequency()).unwrap_or(0);
 
-    let ram_total_bytes = sys.total_memory();
-    let ram_used_bytes = sys.used_memory();
-    let ram_available_bytes = sys.available_memory();
-    let ram_percent = if ram_total_bytes > 0 {
-        (ram_used_bytes as f64 / ram_total_bytes as f64 * 100.0) as f32
-    } else {
-        0.0
-    };
-    drop(sys);
+        let ram_total_bytes = sys.total_memory();
+        let ram_used_bytes = sys.used_memory();
+        let ram_available_bytes = sys.available_memory();
+        let ram_percent = if ram_total_bytes > 0 {
+            (ram_used_bytes as f64 / ram_total_bytes as f64 * 100.0) as f32
+        } else {
+            0.0
+        };
+        drop(sys);
 
-    let mut disks = state.disks.lock().map_err(|e| e.to_string())?;
-    disks.refresh(true);
-    let mut seen_mounts = HashSet::new();
-    let mut disk_total_bytes: u64 = 0;
-    let mut disk_free_bytes: u64 = 0;
-    for disk in disks.list() {
-        let mount = disk.mount_point().to_string_lossy().to_string();
-        if seen_mounts.insert(mount) {
-            disk_total_bytes = disk_total_bytes.saturating_add(disk.total_space());
-            disk_free_bytes = disk_free_bytes.saturating_add(disk.available_space());
+        let now_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        let last_disk_ms = LAST_DISK_REFRESH_MS.load(Ordering::Relaxed);
+
+        let mut disks = disks_arc.lock().map_err(|e| e.to_string())?;
+        if last_disk_ms == 0 || now_ms.saturating_sub(last_disk_ms) >= 15_000 {
+            disks.refresh(false);
+            LAST_DISK_REFRESH_MS.store(now_ms, Ordering::Relaxed);
         }
-    }
-    drop(disks);
+        let mut seen_mounts = HashSet::new();
+        let mut disk_total_bytes: u64 = 0;
+        let mut disk_free_bytes: u64 = 0;
+        for disk in disks.list() {
+            let mount = disk.mount_point().to_string_lossy().to_string();
+            if seen_mounts.insert(mount) {
+                disk_total_bytes = disk_total_bytes.saturating_add(disk.total_space());
+                disk_free_bytes = disk_free_bytes.saturating_add(disk.available_space());
+            }
+        }
+        drop(disks);
 
-    let disk_used_percent = if disk_total_bytes > 0 {
-        ((disk_total_bytes.saturating_sub(disk_free_bytes)) as f64 / disk_total_bytes as f64
-            * 100.0) as f32
-    } else {
-        0.0
-    };
+        let disk_used_percent = if disk_total_bytes > 0 {
+            ((disk_total_bytes.saturating_sub(disk_free_bytes)) as f64 / disk_total_bytes as f64
+                * 100.0) as f32
+        } else {
+            0.0
+        };
 
-    let mut networks = state.networks.lock().map_err(|e| e.to_string())?;
-    networks.refresh(true);
-    let mut rx_total: u64 = 0;
-    let mut tx_total: u64 = 0;
-    for (_name, data) in networks.iter() {
-        rx_total = rx_total.saturating_add(data.received());
-        tx_total = tx_total.saturating_add(data.transmitted());
-    }
-    drop(networks);
+        let mut networks = networks_arc.lock().map_err(|e| e.to_string())?;
+        networks.refresh(false);
+        let mut rx_total: u64 = 0;
+        let mut tx_total: u64 = 0;
+        for (_name, data) in networks.iter() {
+            rx_total = rx_total.saturating_add(data.received());
+            tx_total = tx_total.saturating_add(data.transmitted());
+        }
+        drop(networks);
 
-    let now = Instant::now();
-    let (net_rx_bytes_per_sec, net_tx_bytes_per_sec) = match LAST_NET_SAMPLE.lock() {
-        Ok(mut guard) => {
-            let rates = if let Some(prev) = *guard {
-                let dt = now.duration_since(prev).as_secs_f64();
-                if dt > 0.05 {
-                    (rx_total as f64 / dt, tx_total as f64 / dt)
+        let now = Instant::now();
+        let (net_rx_bytes_per_sec, net_tx_bytes_per_sec) = match LAST_NET_SAMPLE.lock() {
+            Ok(mut guard) => {
+                let rates = if let Some(prev) = *guard {
+                    let dt = now.duration_since(prev).as_secs_f64();
+                    if dt > 0.05 {
+                        (rx_total as f64 / dt, tx_total as f64 / dt)
+                    } else {
+                        (0.0, 0.0)
+                    }
                 } else {
                     (0.0, 0.0)
-                }
-            } else {
-                (0.0, 0.0)
-            };
-            *guard = Some(now);
-            rates
+                };
+                *guard = Some(now);
+                rates
+            }
+            Err(_) => (0.0, 0.0),
+        };
+
+        let (process_count, thread_count) = count_processes_and_threads();
+
+        let metrics = LiveMetrics {
+            cpu_global,
+            cpu_per_core,
+            cpu_freq_mhz,
+            ram_total_bytes,
+            ram_used_bytes,
+            ram_available_bytes,
+            ram_percent,
+            disk_total_bytes,
+            disk_free_bytes,
+            disk_used_percent,
+            net_rx_bytes_per_sec,
+            net_tx_bytes_per_sec,
+            process_count,
+            thread_count,
+            uptime_secs: get_uptime_secs(),
+        };
+
+        if let Ok(mut guard) = LAST_METRICS.lock() {
+            *guard = Some(metrics.clone());
         }
-        Err(_) => (0.0, 0.0),
-    };
 
-    let (process_count, thread_count) = count_processes_and_threads();
-
-    let metrics = LiveMetrics {
-        cpu_global,
-        cpu_per_core,
-        cpu_freq_mhz,
-        ram_total_bytes,
-        ram_used_bytes,
-        ram_available_bytes,
-        ram_percent,
-        disk_total_bytes,
-        disk_free_bytes,
-        disk_used_percent,
-        net_rx_bytes_per_sec,
-        net_tx_bytes_per_sec,
-        process_count,
-        thread_count,
-        uptime_secs: get_uptime_secs(),
-    };
-
-    if let Ok(mut guard) = LAST_METRICS.lock() {
-        *guard = Some(metrics.clone());
-    }
-
-    Ok(metrics)
+        Ok(metrics)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn free_ram(state: State<'_, AppState>) -> Result<FreeRamResult, String> {
-    let ram_before_bytes = {
-        let mut sys = state.sys.lock().map_err(|e| e.to_string())?;
-        sys.refresh_memory();
-        sys.used_memory()
-    };
+pub async fn free_ram(state: State<'_, AppState>) -> Result<FreeRamResult, String> {
+    let sys_arc = state.sys.clone();
 
-    let mut processes_trimmed: u32 = 0;
-    let self_pid = unsafe { GetCurrentProcessId() };
-
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
-            .map_err(|e| format!("No se pudo enumerar procesos: {}", e))?;
-        if snap == INVALID_HANDLE_VALUE {
-            return Err("Snapshot de procesos inválido".to_string());
-        }
-
-        let mut entry = PROCESSENTRY32W {
-            dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
-            ..Default::default()
+    tauri::async_runtime::spawn_blocking(move || -> Result<FreeRamResult, String> {
+        let ram_before_bytes = {
+            let mut sys = sys_arc.lock().map_err(|e| e.to_string())?;
+            sys.refresh_memory();
+            sys.used_memory()
         };
 
-        if Process32FirstW(snap, &mut entry).is_ok() {
-            loop {
-                let pid = entry.th32ProcessID;
-                if pid > 4 && pid != self_pid {
-                    if let Ok(handle) = OpenProcess(
-                        PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA,
-                        false,
-                        pid,
-                    ) {
-                        if EmptyWorkingSet(handle).is_ok() {
-                            processes_trimmed += 1;
+        let mut processes_trimmed: u32 = 0;
+        let self_pid = unsafe { GetCurrentProcessId() };
+
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+                .map_err(|e| format!("No se pudo enumerar procesos: {}", e))?;
+            if snap == INVALID_HANDLE_VALUE {
+                return Err("Snapshot de procesos inválido".to_string());
+            }
+
+            let mut entry = PROCESSENTRY32W {
+                dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
+
+            if Process32FirstW(snap, &mut entry).is_ok() {
+                loop {
+                    let pid = entry.th32ProcessID;
+                    if pid > 4 && pid != self_pid {
+                        if let Ok(handle) = OpenProcess(
+                            PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA,
+                            false,
+                            pid,
+                        ) {
+                            if EmptyWorkingSet(handle).is_ok() {
+                                processes_trimmed += 1;
+                            }
+                            let _ = CloseHandle(handle);
                         }
-                        let _ = CloseHandle(handle);
+                    }
+                    if Process32NextW(snap, &mut entry).is_err() {
+                        break;
                     }
                 }
-                if Process32NextW(snap, &mut entry).is_err() {
-                    break;
-                }
             }
+            let _ = CloseHandle(snap);
         }
-        let _ = CloseHandle(snap);
-    }
 
-    let ram_after_bytes = {
-        let mut sys = state.sys.lock().map_err(|e| e.to_string())?;
-        sys.refresh_memory();
-        sys.used_memory()
-    };
+        let ram_after_bytes = {
+            let mut sys = sys_arc.lock().map_err(|e| e.to_string())?;
+            sys.refresh_memory();
+            sys.used_memory()
+        };
 
-    let freed_bytes = ram_before_bytes.saturating_sub(ram_after_bytes);
+        let freed_bytes = ram_before_bytes.saturating_sub(ram_after_bytes);
 
-    Ok(FreeRamResult {
-        freed_bytes,
-        processes_trimmed,
-        ram_before_bytes,
-        ram_after_bytes,
+        Ok(FreeRamResult {
+            freed_bytes,
+            processes_trimmed,
+            ram_before_bytes,
+            ram_after_bytes,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }

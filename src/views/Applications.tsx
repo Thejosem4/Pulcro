@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { invoke } from "@tauri-apps/api/core";
 import {
@@ -46,6 +46,7 @@ export default function Applications() {
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [tab, setTab] = useState<AppTab>("win32");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [loading, setLoading] = useState(false);
   const [selectedUwpIds, setSelectedUwpIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
@@ -137,7 +138,7 @@ export default function Applications() {
 
   const visibleApps = useMemo(() => {
     const base = tab === "win32" ? win32Apps : uwpApps;
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     if (!q) return base;
     return base.filter((a) => {
       if (
@@ -153,7 +154,7 @@ export default function Applications() {
       }
       return false;
     });
-  }, [tab, win32Apps, uwpApps, query]);
+  }, [tab, win32Apps, uwpApps, deferredQuery]);
 
   const suggestedUwp = useMemo(
     () => uwpApps.filter((a) => a.is_bloatware_suggested),
@@ -475,7 +476,7 @@ export default function Applications() {
         <AppUpdatesTab />
       ) : (
       <div className="table-wrap" style={{ marginBottom: 20 }}>
-        <table key={tab} className="table">
+        <table className="table">
           <thead>
             <tr>
               {tab === "uwp" && <th style={{ width: 42 }}></th>}
@@ -553,6 +554,8 @@ export default function Applications() {
                           <img
                             src={app.icon_data_url}
                             alt=""
+                            loading="lazy"
+                            decoding="async"
                             style={{
                               width: 26,
                               height: 26,

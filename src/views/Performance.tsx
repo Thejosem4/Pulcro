@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { HardDrive, Zap } from "lucide-react";
 import LiveChart from "../components/LiveChart";
@@ -33,11 +33,15 @@ export default function Performance() {
   const [txHistory, setTxHistory] = useState<number[]>(() => new Array(RING_SIZE).fill(0));
   const [freeing, setFreeing] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const inFlightRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const poll = useCallback(async () => {
-    if (document.hidden) return;
+    if (document.hidden || inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const m = await invoke<LiveMetrics>("get_live_metrics");
+      if (!mountedRef.current) return;
       setMetrics(m);
       setCpuHistory((prev) => pushRing(prev, m.cpu_global));
       setRamHistory((prev) => pushRing(prev, m.ram_percent));
@@ -45,17 +49,21 @@ export default function Performance() {
       setTxHistory((prev) => pushRing(prev, m.net_tx_bytes_per_sec / 1024)); // KB/s
     } catch {
       // Silencioso en modo navegador sin backend
+    } finally {
+      inFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
-    poll();
+    mountedRef.current = true;
+    void poll();
     const timer = window.setInterval(poll, 1000);
     const onVisibility = () => {
-      if (!document.hidden) poll();
+      if (!document.hidden) void poll();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      mountedRef.current = false;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -236,9 +244,11 @@ export default function Performance() {
                 <div
                   style={{
                     height: "100%",
-                    width: `${Math.max(0, Math.min(100, usage))}%`,
+                    width: "100%",
+                    transform: `scaleX(${Math.max(0, Math.min(100, usage)) / 100})`,
+                    transformOrigin: "left",
                     background: usage > 80 ? "#ef4444" : "var(--accent, #3b82f6)",
-                    transition: "width 400ms ease",
+                    transition: "transform 300ms ease",
                   }}
                 />
               </div>
@@ -284,9 +294,11 @@ export default function Performance() {
           <div
             style={{
               height: "100%",
-              width: `${Math.max(0, Math.min(100, metrics?.disk_used_percent ?? 0))}%`,
+              width: "100%",
+              transform: `scaleX(${Math.max(0, Math.min(100, metrics?.disk_used_percent ?? 0)) / 100})`,
+              transformOrigin: "left",
               background: (metrics?.disk_used_percent ?? 0) > 90 ? "#ef4444" : "#10b981",
-              transition: "width 450ms ease",
+              transition: "transform 300ms ease",
             }}
           />
         </div>

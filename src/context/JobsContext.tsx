@@ -3,6 +3,8 @@ import React, {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
+  useRef,
   useState,
 } from "react";
 import { invoke } from "@tauri-apps/api/core";
@@ -62,33 +64,73 @@ export function JobsProvider({
   const [devManagers, setDevManagers] = useState<DevManagerStatus[] | null>(null);
   const [devUpdates, setDevUpdates] = useState<Record<string, DevPackageUpdate[]>>({});
   const [storeResult, setStoreResult] = useState<StoreScanResult | null>(null);
+  const pendingLinesRef = useRef<Map<string, string>>(new Map());
+  const flushTimerRef = useRef<number | null>(null);
+
+  const flushPendingLines = useCallback((baseSnapshot?: JobsSnapshot) => {
+    if (flushTimerRef.current !== null) {
+      window.clearTimeout(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+
+    const pending = pendingLinesRef.current;
+    if (pending.size === 0) {
+      if (baseSnapshot) {
+        setSnapshot(baseSnapshot);
+      }
+      return;
+    }
+
+    const entries = new Map(pending);
+    pending.clear();
+
+    const mergeLines = (prev: JobsSnapshot): JobsSnapshot => {
+      let changed = false;
+      const jobs = prev.jobs.map((j) => {
+        const line = entries.get(j.id);
+        if (line !== undefined && j.status === "running" && j.detail !== line) {
+          changed = true;
+          return { ...j, detail: line };
+        }
+        return j;
+      });
+      return changed ? { ...prev, jobs } : prev;
+    };
+
+    if (baseSnapshot) {
+      setSnapshot(mergeLines(baseSnapshot));
+    } else {
+      setSnapshot(mergeLines);
+    }
+  }, []);
 
   const refreshSnapshot = useCallback(async () => {
     try {
       const s = await invoke<JobsSnapshot>("get_jobs_snapshot");
-      setSnapshot(s);
+      flushPendingLines(s);
     } catch {
       // Silencioso sin backend
     }
-  }, []);
+  }, [flushPendingLines]);
 
   useEffect(() => {
     void refreshSnapshot();
 
     const unlistenJobs = listen<JobsSnapshot>("jobs-updated", (event) => {
-      setSnapshot(event.payload);
+      flushPendingLines(event.payload);
     });
 
     const unlistenLine = listen<{ id: string; line: string }>(
       "job-progress-line",
       (event) => {
         const { id, line } = event.payload;
-        setSnapshot((prev) => ({
-          ...prev,
-          jobs: prev.jobs.map((j) =>
-            j.id === id && j.status === "running" ? { ...j, detail: line } : j,
-          ),
-        }));
+        pendingLinesRef.current.set(id, line);
+        if (flushTimerRef.current === null) {
+          flushTimerRef.current = window.setTimeout(() => {
+            flushTimerRef.current = null;
+            flushPendingLines();
+          }, 250);
+        }
       },
     );
 
@@ -105,13 +147,18 @@ export function JobsProvider({
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
+      if (flushTimerRef.current !== null) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+      pendingLinesRef.current.clear();
       unlistenJobs.then((u) => u());
       unlistenLine.then((u) => u());
       unlistenQuit.then((u) => u());
       window.removeEventListener("focus", onVisibility);
       document.removeEventListener("visibilitychange", onVisibility);
     };
-  }, [refreshSnapshot]);
+  }, [refreshSnapshot, flushPendingLines]);
 
   const cancelJob = useCallback(async (jobId: string) => {
     await invoke("cancel_job", { jobId });
@@ -144,30 +191,47 @@ export function JobsProvider({
     [onNavigate],
   );
 
+  const contextValue = useMemo<JobsContextValue>(
+    () => ({
+      snapshot,
+      drawerExpanded,
+      setDrawerExpanded,
+      quitModalOpen,
+      setQuitModalOpen,
+      wingetResult,
+      setWingetResult,
+      devManagers,
+      setDevManagers,
+      devUpdates,
+      setDevUpdates,
+      storeResult,
+      setStoreResult,
+      refreshSnapshot,
+      cancelJob,
+      cancelAllJobs,
+      clearFinishedJobs,
+      forceQuitWithCancel,
+      navigateToJobSource,
+    }),
+    [
+      snapshot,
+      drawerExpanded,
+      quitModalOpen,
+      wingetResult,
+      devManagers,
+      devUpdates,
+      storeResult,
+      refreshSnapshot,
+      cancelJob,
+      cancelAllJobs,
+      clearFinishedJobs,
+      forceQuitWithCancel,
+      navigateToJobSource,
+    ],
+  );
+
   return (
-    <JobsContext.Provider
-      value={{
-        snapshot,
-        drawerExpanded,
-        setDrawerExpanded,
-        quitModalOpen,
-        setQuitModalOpen,
-        wingetResult,
-        setWingetResult,
-        devManagers,
-        setDevManagers,
-        devUpdates,
-        setDevUpdates,
-        storeResult,
-        setStoreResult,
-        refreshSnapshot,
-        cancelJob,
-        cancelAllJobs,
-        clearFinishedJobs,
-        forceQuitWithCancel,
-        navigateToJobSource,
-      }}
-    >
+    <JobsContext.Provider value={contextValue}>
       {children}
     </JobsContext.Provider>
   );

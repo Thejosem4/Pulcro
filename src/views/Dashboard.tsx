@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Activity,
@@ -51,47 +51,67 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
   const [topProcesses, setTopProcesses] = useState<ProcessItem[]>([]);
   const [freeing, setFreeing] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const metricsInFlightRef = useRef(false);
+  const procsInFlightRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const fetchMetrics = useCallback(async () => {
-    if (document.hidden) return;
+    if (document.hidden || metricsInFlightRef.current) return;
+    metricsInFlightRef.current = true;
     try {
       const m = await invoke<LiveMetrics>("get_live_metrics");
-      setMetrics(m);
+      if (mountedRef.current) {
+        setMetrics(m);
+      }
     } catch {
       // Silencioso en modo navegador sin backend
+    } finally {
+      metricsInFlightRef.current = false;
     }
   }, []);
 
   const fetchProcesses = useCallback(async () => {
-    if (document.hidden) return;
+    if (document.hidden || procsInFlightRef.current) return;
+    procsInFlightRef.current = true;
     try {
       const list = await invoke<ProcessItem[]>("list_processes");
-      setTopProcesses(list.slice(0, 5));
+      if (mountedRef.current) {
+        setTopProcesses(list.slice(0, 5));
+      }
     } catch {
       // Silencioso en modo navegador sin backend
+    } finally {
+      procsInFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+    mountedRef.current = true;
+
     invoke<SystemInfoSummary>("get_system_info")
-      .then(setSysInfo)
+      .then((info) => {
+        if (!cancelled) setSysInfo(info);
+      })
       .catch(() => {});
 
-    fetchMetrics();
-    fetchProcesses();
+    void fetchMetrics();
+    void fetchProcesses();
 
     const metricsTimer = window.setInterval(fetchMetrics, 1000);
     const procTimer = window.setInterval(fetchProcesses, 2000);
 
     const onVisibility = () => {
       if (!document.hidden) {
-        fetchMetrics();
-        fetchProcesses();
+        void fetchMetrics();
+        void fetchProcesses();
       }
     };
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
+      cancelled = true;
+      mountedRef.current = false;
       window.clearInterval(metricsTimer);
       window.clearInterval(procTimer);
       document.removeEventListener("visibilitychange", onVisibility);

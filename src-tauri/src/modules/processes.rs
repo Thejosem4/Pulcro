@@ -59,60 +59,67 @@ fn snapshot_thread_and_parent_maps() -> (HashMap<u32, u32>, HashMap<u32, u32>) {
 }
 
 #[tauri::command]
-pub fn list_processes(state: State<'_, AppState>) -> Result<Vec<ProcessItem>, String> {
-    if !state.polling_active.load(Ordering::Relaxed) {
-        if let Ok(guard) = LAST_PROCESSES.lock() {
-            if !guard.is_empty() {
-                return Ok(guard.clone());
+pub async fn list_processes(state: State<'_, AppState>) -> Result<Vec<ProcessItem>, String> {
+    let polling_active = state.polling_active.clone();
+    let sys_arc = state.sys.clone();
+
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<ProcessItem>, String> {
+        if !polling_active.load(Ordering::Relaxed) {
+            if let Ok(guard) = LAST_PROCESSES.lock() {
+                if !guard.is_empty() {
+                    return Ok(guard.clone());
+                }
             }
         }
-    }
 
-    let (thread_map, parent_map) = snapshot_thread_and_parent_maps();
+        let (thread_map, parent_map) = snapshot_thread_and_parent_maps();
 
-    let mut sys = state.sys.lock().map_err(|e| e.to_string())?;
-    sys.refresh_processes(ProcessesToUpdate::All, true);
-    let logical_cpus = sys.cpus().len().max(1) as f32;
+        let mut sys = sys_arc.lock().map_err(|e| e.to_string())?;
+        sys.refresh_processes(ProcessesToUpdate::All, true);
+        let logical_cpus = sys.cpus().len().max(1) as f32;
 
-    let mut items: Vec<ProcessItem> = sys
-        .processes()
-        .iter()
-        .map(|(pid, proc_)| {
-            let pid_u32 = pid.as_u32();
-            let parent_pid = proc_
-                .parent()
-                .map(|p| p.as_u32())
-                .or_else(|| parent_map.get(&pid_u32).copied())
-                .unwrap_or(0);
-            let disk = proc_.disk_usage();
-            let exe_path = proc_
-                .exe()
-                .map(|p| p.to_string_lossy().to_string())
-                .unwrap_or_default();
+        let mut items: Vec<ProcessItem> = sys
+            .processes()
+            .iter()
+            .map(|(pid, proc_)| {
+                let pid_u32 = pid.as_u32();
+                let parent_pid = proc_
+                    .parent()
+                    .map(|p| p.as_u32())
+                    .or_else(|| parent_map.get(&pid_u32).copied())
+                    .unwrap_or(0);
+                let disk = proc_.disk_usage();
+                let exe_path = proc_
+                    .exe()
+                    .map(|p| p.to_string_lossy().to_string())
+                    .unwrap_or_default();
 
-            ProcessItem {
-                pid: pid_u32,
-                parent_pid,
-                name: proc_.name().to_string_lossy().to_string(),
-                exe_path,
-                cpu_percent: (proc_.cpu_usage() / logical_cpus).clamp(0.0, 100.0),
-                memory_bytes: proc_.memory(),
-                disk_read_bytes: disk.total_read_bytes,
-                disk_write_bytes: disk.total_written_bytes,
-                threads: thread_map.get(&pid_u32).copied().unwrap_or(0),
-            }
-        })
-        .collect();
+                ProcessItem {
+                    pid: pid_u32,
+                    parent_pid,
+                    name: proc_.name().to_string_lossy().to_string(),
+                    exe_path,
+                    cpu_percent: (proc_.cpu_usage() / logical_cpus).clamp(0.0, 100.0),
+                    memory_bytes: proc_.memory(),
+                    disk_read_bytes: disk.total_read_bytes,
+                    disk_write_bytes: disk.total_written_bytes,
+                    threads: thread_map.get(&pid_u32).copied().unwrap_or(0),
+                }
+            })
+            .collect();
 
-    drop(sys);
+        drop(sys);
 
-    items.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
+        items.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
 
-    if let Ok(mut guard) = LAST_PROCESSES.lock() {
-        *guard = items.clone();
-    }
+        if let Ok(mut guard) = LAST_PROCESSES.lock() {
+            *guard = items.clone();
+        }
 
-    Ok(items)
+        Ok(items)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

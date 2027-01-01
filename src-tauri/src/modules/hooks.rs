@@ -355,10 +355,11 @@ fn toggle_launchpad_window(app: &AppHandle) {
         if is_visible && is_focused {
             let _ = win.hide();
         } else if !recently_hidden {
-            if let Some(st) = app.try_state::<AppState>() {
-                if let Ok(cfg) = st.config.lock() {
-                    apply_launchpad_vibrancy_internal(&win, cfg.launchpad_acrylic);
-                }
+            let acrylic = app
+                .try_state::<AppState>()
+                .and_then(|st| st.config.lock().ok().map(|cfg| cfg.launchpad_acrylic));
+            if let Some(acrylic) = acrylic {
+                apply_launchpad_vibrancy_internal(&win, acrylic);
             }
             center_on_active_monitor(app, &win);
             let _ = win.show();
@@ -988,7 +989,7 @@ fn categorize_shortcut(path: &Path, root: &Path, name: &str) -> String {
 }
 
 #[tauri::command]
-pub fn list_launcher_apps(
+pub async fn list_launcher_apps(
     state: State<'_, AppState>,
     refresh: Option<bool>,
 ) -> Result<Vec<LauncherAppItem>, String> {
@@ -997,92 +998,98 @@ pub fn list_launcher_apps(
         .lock()
         .map(|cfg| cfg.hidden_apps.iter().cloned().collect())
         .unwrap_or_default();
+    let force_refresh = refresh.unwrap_or(false);
 
-    let cache = APPS_CACHE.get_or_init(|| Mutex::new(None));
-    if !refresh.unwrap_or(false) {
-        if let Ok(guard) = cache.lock() {
-            if let Some(cached) = guard.as_ref() {
-                let updated = cached
-                    .iter()
-                    .map(|item| {
-                        let mut c = item.clone();
-                        c.hidden = hidden_set.contains(&c.lnk_path) || hidden_set.contains(&c.name);
-                        c
-                    })
-                    .collect();
-                return Ok(updated);
+    tauri::async_runtime::spawn_blocking(move || -> Result<Vec<LauncherAppItem>, String> {
+        let cache = APPS_CACHE.get_or_init(|| Mutex::new(None));
+        if !force_refresh {
+            if let Ok(guard) = cache.lock() {
+                if let Some(cached) = guard.as_ref() {
+                    let updated = cached
+                        .iter()
+                        .map(|item| {
+                            let mut c = item.clone();
+                            c.hidden =
+                                hidden_set.contains(&c.lnk_path) || hidden_set.contains(&c.name);
+                            c
+                        })
+                        .collect();
+                    return Ok(updated);
+                }
             }
         }
-    }
 
-    let mut roots: Vec<String> = Vec::new();
-    if let Ok(pd) = std::env::var("PROGRAMDATA") {
-        roots.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", pd));
-    }
-    if let Ok(ad) = std::env::var("APPDATA") {
-        roots.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", ad));
-    }
-
-    let mut seen_names: HashSet<String> = HashSet::new();
-    let mut items: Vec<LauncherAppItem> = Vec::new();
-
-    let com_hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-    let should_uninit = com_hr == S_OK || com_hr == S_FALSE;
-
-    for root_str in roots {
-        let root_path = Path::new(&root_str);
-        if !root_path.exists() {
-            continue;
+        let mut roots: Vec<String> = Vec::new();
+        if let Ok(pd) = std::env::var("PROGRAMDATA") {
+            roots.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", pd));
         }
-        for entry in WalkDir::new(root_path).into_iter().filter_map(|e| e.ok()) {
-            let path = entry.path();
-            if !path.is_file() {
+        if let Ok(ad) = std::env::var("APPDATA") {
+            roots.push(format!(r"{}\Microsoft\Windows\Start Menu\Programs", ad));
+        }
+
+        let mut seen_names: HashSet<String> = HashSet::new();
+        let mut items: Vec<LauncherAppItem> = Vec::new();
+
+        let com_hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+        let should_uninit = com_hr == S_OK || com_hr == S_FALSE;
+
+        for root_str in roots {
+            let root_path = Path::new(&root_str);
+            if !root_path.exists() {
                 continue;
             }
-            let is_lnk = path
-                .extension()
-                .and_then(|e| e.to_str())
-                .map(|e| e.eq_ignore_ascii_case("lnk"))
-                .unwrap_or(false);
-            if !is_lnk {
-                continue;
+            for entry in WalkDir::new(root_path).into_iter().filter_map(|e| e.ok()) {
+                let path = entry.path();
+                if !path.is_file() {
+                    continue;
+                }
+                let is_lnk = path
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .map(|e| e.eq_ignore_ascii_case("lnk"))
+                    .unwrap_or(false);
+                if !is_lnk {
+                    continue;
+                }
+                let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                let lower = stem.to_lowercase();
+                if !seen_names.insert(lower) {
+                    continue;
+                }
+
+                let lnk_path = path.to_string_lossy().to_string();
+                let hidden = hidden_set.contains(&lnk_path) || hidden_set.contains(stem);
+                let target_category = categorize_shortcut(path, root_path, stem);
+                let icon_data_url = extract_shortcut_icon_data_url(&lnk_path);
+
+                items.push(LauncherAppItem {
+                    name: stem.to_string(),
+                    lnk_path,
+                    target_category,
+                    hidden,
+                    icon_data_url,
+                });
             }
-            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-                continue;
-            };
-            let lower = stem.to_lowercase();
-            if !seen_names.insert(lower) {
-                continue;
+        }
+
+        if should_uninit {
+            unsafe {
+                CoUninitialize();
             }
-
-            let lnk_path = path.to_string_lossy().to_string();
-            let hidden = hidden_set.contains(&lnk_path) || hidden_set.contains(stem);
-            let target_category = categorize_shortcut(path, root_path, stem);
-            let icon_data_url = extract_shortcut_icon_data_url(&lnk_path);
-
-            items.push(LauncherAppItem {
-                name: stem.to_string(),
-                lnk_path,
-                target_category,
-                hidden,
-                icon_data_url,
-            });
         }
-    }
 
-    if should_uninit {
-        unsafe {
-            CoUninitialize();
+        items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some(items.clone());
         }
-    }
 
-    items.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-
-    if let Ok(mut guard) = cache.lock() {
-        *guard = Some(items.clone());
-    }
-
-    Ok(items)
+        Ok(items)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

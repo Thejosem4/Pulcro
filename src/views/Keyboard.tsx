@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Camera,
@@ -18,7 +18,7 @@ import { AppConfig, HooksStatus, KeyboardMapping } from "../types/ipc";
 
 interface KeyboardProps {
   config: AppConfig;
-  onUpdateConfig: (patch: Partial<AppConfig>) => void;
+  onUpdateConfig: (patch: Partial<AppConfig>) => void | Promise<void>;
 }
 
 const ACTION_OPTIONS: { value: string; label: string }[] = [
@@ -83,6 +83,7 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
     fn_remap_enabled: config.fn_remap_enabled,
   });
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
   const mappings =
     config.keyboard_mappings && config.keyboard_mappings.length === 12
@@ -91,9 +92,21 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
 
   const notify = useCallback((msg: string) => {
     setToast(msg);
-    window.setTimeout(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
       setToast((prev) => (prev === msg ? null : prev));
     }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
   }, []);
 
   useEffect(() => {
@@ -138,29 +151,22 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
           }
         : m,
     );
-    onUpdateConfig({ keyboard_mappings: updated });
-    // Pequeño retraso para sincronizar tras save_config
-    window.setTimeout(() => {
-      syncBackend(status.fn_remap_enabled);
-    }, 80);
+    await Promise.resolve(onUpdateConfig({ keyboard_mappings: updated }));
+    await syncBackend(status.fn_remap_enabled);
   };
 
   const handleToggleRow = async (fkey: string) => {
     const updated = mappings.map((m) =>
       m.fkey === fkey ? { ...m, enabled: !m.enabled } : m,
     );
-    onUpdateConfig({ keyboard_mappings: updated });
-    window.setTimeout(() => {
-      syncBackend(status.fn_remap_enabled);
-    }, 80);
+    await Promise.resolve(onUpdateConfig({ keyboard_mappings: updated }));
+    await syncBackend(status.fn_remap_enabled);
   };
 
   const handleRestoreDefaults = async () => {
     const fresh = DEFAULT_MAPPINGS.map((m) => ({ ...m }));
-    onUpdateConfig({ keyboard_mappings: fresh });
-    window.setTimeout(() => {
-      syncBackend(status.fn_remap_enabled);
-    }, 80);
+    await Promise.resolve(onUpdateConfig({ keyboard_mappings: fresh }));
+    await syncBackend(status.fn_remap_enabled);
     notify("Asignaciones F1-F12 restauradas a los valores predeterminados");
   };
 
@@ -183,8 +189,8 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
             onClick={handleRestoreDefaults}
             className="flex items-center gap-2 px-3.5 py-2 rounded-xl text-sm border transition-colors cursor-pointer"
             style={{
-              backgroundColor: "var(--card-bg, rgba(128,128,128,0.08))",
-              borderColor: "var(--border-color, rgba(128,128,128,0.22))",
+              backgroundColor: "var(--bg-card)",
+              borderColor: "var(--border-color)",
             }}
           >
             <RotateCcw size={15} />
@@ -198,10 +204,10 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
             style={{
               backgroundColor: status.fn_remap_enabled
                 ? "rgba(16, 185, 129, 0.16)"
-                : "var(--card-bg, rgba(128,128,128,0.08))",
+                : "var(--bg-card)",
               borderColor: status.fn_remap_enabled
                 ? "rgba(16, 185, 129, 0.5)"
-                : "var(--border-color, rgba(128,128,128,0.22))",
+                : "var(--border-color)",
             }}
           >
             <span
@@ -230,8 +236,8 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
       <div
         className="flex items-start gap-3 p-3.5 rounded-2xl border mb-5 text-xs leading-relaxed"
         style={{
-          backgroundColor: "var(--card-bg, rgba(59, 130, 246, 0.08))",
-          borderColor: "var(--border-color, rgba(59, 130, 246, 0.25))",
+          backgroundColor: "var(--accent-blue-soft)",
+          borderColor: "var(--border-accent)",
         }}
       >
         <Info size={16} className="shrink-0 mt-0.5 text-blue-500" />
@@ -252,8 +258,8 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
       <div
         className="rounded-2xl border overflow-hidden"
         style={{
-          backgroundColor: "var(--card-bg, rgba(128,128,128,0.05))",
-          borderColor: "var(--border-color, rgba(128,128,128,0.2))",
+          backgroundColor: "var(--bg-card)",
+          borderColor: "var(--border-color)",
         }}
       >
         <table className="w-full text-sm border-collapse">
@@ -285,8 +291,8 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
                     <span
                       className="inline-flex items-center justify-center min-w-[44px] px-2.5 py-1 rounded-lg border font-mono text-xs font-semibold shadow-xs"
                       style={{
-                        backgroundColor: "var(--panel-bg, rgba(128,128,128,0.14))",
-                        borderColor: "var(--border-color, rgba(128,128,128,0.3))",
+                        backgroundColor: "var(--bg-elevated)",
+                        borderColor: "var(--border-strong)",
                       }}
                     >
                       {item.fkey}
@@ -357,10 +363,11 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
       {/* Toast */}
       {toast && (
         <div
-          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl border text-xs font-medium shadow-lg backdrop-blur-md"
+          className="fixed bottom-5 right-5 z-50 px-4 py-2.5 rounded-xl border text-xs font-medium shadow-lg"
           style={{
-            backgroundColor: "var(--panel-bg, rgba(28, 28, 32, 0.92))",
-            borderColor: "var(--border-color, rgba(128,128,128,0.28))",
+            backgroundColor: "var(--bg-elevated)",
+            borderColor: "var(--border-strong)",
+            color: "var(--text-primary)",
           }}
         >
           {toast}

@@ -48,102 +48,159 @@ export default function LiveChart({
 }: LiveChartProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const sizeRef = useRef<{ width: number; dpr: number }>({ width: 0, dpr: 1 });
+  const colorsRef = useRef<{ border: string; main: string; secondary: string }>({
+    border: "rgba(148,163,184,0.2)",
+    main: "#3b82f6",
+    secondary: "#10b981",
+  });
+  const seriesRef = useRef<{
+    data: number[];
+    secondaryData?: number[];
+    maxValue?: number;
+    height: number;
+  }>({ data, secondaryData, maxValue, height });
 
+  const drawRef = useRef<() => void>(() => {});
+  drawRef.current = () => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const { width, dpr } = sizeRef.current;
+    if (width <= 0) return;
+
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    const {
+      data: curData,
+      secondaryData: curSecondaryData,
+      maxValue: curMaxValue,
+      height: curHeight,
+    } = seriesRef.current;
+    const { border: borderCol, main: mainCol, secondary: secCol } = colorsRef.current;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, width, curHeight);
+
+    const primary = normalizeRingBuffer(curData);
+    const secondary = curSecondaryData ? normalizeRingBuffer(curSecondaryData) : null;
+
+    let ceiling = curMaxValue ?? 100;
+    if (curMaxValue === undefined) {
+      const localMax = Math.max(...primary, ...(secondary ?? [0]), 1);
+      ceiling = localMax * 1.15;
+    }
+
+    const padTop = 8;
+    const padBottom = 6;
+    const plotH = curHeight - padTop - padBottom;
+    const stepX = width / (BUFFER_SIZE - 1);
+
+    // Rejilla horizontal sutil (4 líneas)
+    ctx.strokeStyle = borderCol;
+    ctx.lineWidth = 1;
+    for (let i = 0; i <= 4; i++) {
+      const y = Math.round(padTop + (plotH * i) / 4) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(width, y);
+      ctx.stroke();
+    }
+
+    const drawSeries = (series: number[], strokeColor: string, fillAlpha: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < BUFFER_SIZE; i++) {
+        const val = Math.max(0, Math.min(ceiling, series[i] ?? 0));
+        const x = i * stepX;
+        const y = padTop + plotH - (val / ceiling) * plotH;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = strokeColor;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+
+      // Relleno suave
+      ctx.lineTo(width, padTop + plotH);
+      ctx.lineTo(0, padTop + plotH);
+      ctx.closePath();
+      ctx.save();
+      ctx.globalAlpha = fillAlpha;
+      ctx.fillStyle = strokeColor;
+      ctx.fill();
+      ctx.restore();
+    };
+
+    if (secondary) {
+      drawSeries(secondary, secCol, 0.14);
+    }
+    drawSeries(primary, mainCol, 0.18);
+
+    ctx.restore();
+  };
+
+  // Resolver colores CSS solo al montar, cambiar props de color o mutar data-theme / style en <html>
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const updateColors = () => {
+      colorsRef.current = {
+        border: resolveCssColor("var(--border, rgba(148,163,184,0.2))", container),
+        main: resolveCssColor(color, container),
+        secondary: resolveCssColor(secondaryColor, container),
+      };
+      drawRef.current();
+    };
+
+    updateColors();
+
+    const mo = new MutationObserver(updateColors);
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme", "style"],
+    });
+    return () => mo.disconnect();
+  }, [color, secondaryColor]);
+
+  // Observar tamaño del contenedor y ajustar backing store del canvas de forma desacoplada de los ticks 1 Hz
   useEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
-    const draw = () => {
+    const updateSize = () => {
       const rect = container.getBoundingClientRect();
       const width = Math.max(120, Math.floor(rect.width));
       const dpr = window.devicePixelRatio || 1;
+      sizeRef.current = { width, dpr };
 
-      if (canvas.width !== Math.floor(width * dpr) || canvas.height !== Math.floor(height * dpr)) {
-        canvas.width = Math.floor(width * dpr);
-        canvas.height = Math.floor(height * dpr);
+      const targetW = Math.floor(width * dpr);
+      const targetH = Math.floor(height * dpr);
+      if (canvas.width !== targetW || canvas.height !== targetH) {
+        canvas.width = targetW;
+        canvas.height = targetH;
         canvas.style.width = `${width}px`;
         canvas.style.height = `${height}px`;
       }
-
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return;
-      ctx.save();
-      ctx.scale(dpr, dpr);
-      ctx.clearRect(0, 0, width, height);
-
-      const primary = normalizeRingBuffer(data);
-      const secondary = secondaryData ? normalizeRingBuffer(secondaryData) : null;
-
-      let ceiling = maxValue ?? 100;
-      if (maxValue === undefined) {
-        const localMax = Math.max(
-          ...primary,
-          ...(secondary ?? [0]),
-          1,
-        );
-        ceiling = localMax * 1.15;
-      }
-
-      const padTop = 8;
-      const padBottom = 6;
-      const plotH = height - padTop - padBottom;
-      const stepX = width / (BUFFER_SIZE - 1);
-
-      const borderCol = resolveCssColor("var(--border, rgba(148,163,184,0.2))", container);
-      const mainCol = resolveCssColor(color, container);
-      const secCol = resolveCssColor(secondaryColor, container);
-
-      // Rejilla horizontal sutil (4 líneas)
-      ctx.strokeStyle = borderCol;
-      ctx.lineWidth = 1;
-      for (let i = 0; i <= 4; i++) {
-        const y = Math.round(padTop + (plotH * i) / 4) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(width, y);
-        ctx.stroke();
-      }
-
-      const drawSeries = (series: number[], strokeColor: string, fillAlpha: number) => {
-        ctx.beginPath();
-        for (let i = 0; i < BUFFER_SIZE; i++) {
-          const val = Math.max(0, Math.min(ceiling, series[i] ?? 0));
-          const x = i * stepX;
-          const y = padTop + plotH - (val / ceiling) * plotH;
-          if (i === 0) ctx.moveTo(x, y);
-          else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = strokeColor;
-        ctx.lineWidth = 2;
-        ctx.lineJoin = "round";
-        ctx.lineCap = "round";
-        ctx.stroke();
-
-        // Relleno suave
-        ctx.lineTo(width, padTop + plotH);
-        ctx.lineTo(0, padTop + plotH);
-        ctx.closePath();
-        ctx.save();
-        ctx.globalAlpha = fillAlpha;
-        ctx.fillStyle = strokeColor;
-        ctx.fill();
-        ctx.restore();
-      };
-
-      if (secondary) {
-        drawSeries(secondary, secCol, 0.14);
-      }
-      drawSeries(primary, mainCol, 0.18);
-
-      ctx.restore();
+      drawRef.current();
     };
 
-    draw();
-    const ro = new ResizeObserver(draw);
+    updateSize();
+    const ro = new ResizeObserver(updateSize);
     ro.observe(container);
     return () => ro.disconnect();
-  }, [data, secondaryData, color, secondaryColor, maxValue, height]);
+  }, [height]);
+
+  // En cada tick de datos (1 Hz), solo limpiar y redibujar el canvas sin ResizeObserver ni getComputedStyle
+  useEffect(() => {
+    seriesRef.current = { data, secondaryData, maxValue, height };
+    drawRef.current();
+  }, [data, secondaryData, maxValue, height]);
 
   return (
     <div

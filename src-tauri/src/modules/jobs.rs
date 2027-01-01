@@ -907,7 +907,7 @@ impl JobsManager {
                     self.update_job(app, &job_id, |j| {
                         j.detail = "Creando punto de restauración...".into();
                     });
-                    if let Err(e) = crate::modules::privacy::create_restore_point() {
+                    if let Err(e) = crate::modules::privacy::create_restore_point_sync() {
                         self.update_job(app, &job_id, |j| {
                             j.status = "failed".into();
                             j.detail = "Error en punto de restauración".into();
@@ -1021,17 +1021,23 @@ pub fn get_jobs_snapshot(state: State<'_, AppState>) -> Result<JobsSnapshot, Str
 }
 
 #[tauri::command]
-pub fn cancel_job(
+pub async fn cancel_job(
     app: AppHandle,
     state: State<'_, AppState>,
     job_id: String,
 ) -> Result<bool, String> {
-    Ok(state.jobs.cancel_job(&app, &job_id))
+    let jobs = state.jobs.clone();
+    tauri::async_runtime::spawn_blocking(move || jobs.cancel_job(&app, &job_id))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn cancel_all_jobs(app: AppHandle, state: State<'_, AppState>) -> Result<u32, String> {
-    Ok(state.jobs.cancel_all(&app))
+pub async fn cancel_all_jobs(app: AppHandle, state: State<'_, AppState>) -> Result<u32, String> {
+    let jobs = state.jobs.clone();
+    tauri::async_runtime::spawn_blocking(move || jobs.cancel_all(&app))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

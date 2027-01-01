@@ -120,18 +120,17 @@ pub struct AppState {
     pub polling_active: Arc<AtomicBool>,
     pub launcher_hook_enabled: Arc<AtomicBool>,
     pub fn_remap_enabled: Arc<AtomicBool>,
-    pub sys: Mutex<System>,
-    pub disks: Mutex<Disks>,
-    pub networks: Mutex<Networks>,
+    pub sys: Arc<Mutex<System>>,
+    pub disks: Arc<Mutex<Disks>>,
+    pub networks: Arc<Mutex<Networks>>,
     pub config: Mutex<AppConfig>,
-    pub hw_cache: Mutex<Option<crate::modules::telemetry::SystemInfoSummary>>,
+    pub hw_cache: Arc<Mutex<Option<crate::modules::telemetry::SystemInfoSummary>>>,
     pub jobs: Arc<crate::modules::jobs::JobsManager>,
 }
 
 impl AppState {
     pub fn new(initial_config: AppConfig) -> Self {
-        let mut sys = System::new_all();
-        sys.refresh_all();
+        let sys = System::new_all();
         let disks = Disks::new_with_refreshed_list();
         let networks = Networks::new_with_refreshed_list();
 
@@ -139,11 +138,11 @@ impl AppState {
             polling_active: Arc::new(AtomicBool::new(true)),
             launcher_hook_enabled: Arc::new(AtomicBool::new(initial_config.launcher_hook_enabled)),
             fn_remap_enabled: Arc::new(AtomicBool::new(initial_config.fn_remap_enabled)),
-            sys: Mutex::new(sys),
-            disks: Mutex::new(disks),
-            networks: Mutex::new(networks),
+            sys: Arc::new(Mutex::new(sys)),
+            disks: Arc::new(Mutex::new(disks)),
+            networks: Arc::new(Mutex::new(networks)),
             config: Mutex::new(initial_config),
-            hw_cache: Mutex::new(None),
+            hw_cache: Arc::new(Mutex::new(None)),
             jobs: Arc::new(crate::modules::jobs::JobsManager::new()),
         }
     }

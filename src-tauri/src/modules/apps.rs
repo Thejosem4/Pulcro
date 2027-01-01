@@ -633,87 +633,91 @@ fn folder_size(dir: &Path) -> u64 {
 }
 
 #[tauri::command]
-pub fn scan_leftovers(app_names: Vec<String>) -> Result<Vec<LeftoverItem>, String> {
-    if app_names.is_empty() {
-        return Ok(Vec::new());
-    }
+pub async fn scan_leftovers(app_names: Vec<String>) -> Result<Vec<LeftoverItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if app_names.is_empty() {
+            return Ok(Vec::new());
+        }
 
-    let tokens = normalize_app_tokens(&app_names);
-    if tokens.is_empty() {
-        return Ok(Vec::new());
-    }
+        let tokens = normalize_app_tokens(&app_names);
+        if tokens.is_empty() {
+            return Ok(Vec::new());
+        }
 
-    let roots = allowed_leftover_roots();
-    let mut candidates: Vec<(PathBuf, String)> = Vec::new();
-    let mut seen_paths = HashSet::new();
+        let roots = allowed_leftover_roots();
+        let mut candidates: Vec<(PathBuf, String)> = Vec::new();
+        let mut seen_paths = HashSet::new();
 
-    for root in roots {
-        let Ok(entries) = fs::read_dir(&root) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if !path.is_dir() {
+        for root in roots {
+            let Ok(entries) = fs::read_dir(&root) else {
                 continue;
-            }
-            let dir_name = entry.file_name().to_string_lossy().to_string();
-            let dir_lower = dir_name.to_lowercase();
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let dir_name = entry.file_name().to_string_lossy().to_string();
+                let dir_lower = dir_name.to_lowercase();
 
-            // Escanear también subcarpetas dentro de %LOCALAPPDATA%\Programs y %LOCALAPPDATA%\Packages
-            if dir_lower == "programs" || dir_lower == "packages" {
-                if let Ok(sub_entries) = fs::read_dir(&path) {
-                    for sub in sub_entries.flatten() {
-                        let sub_path = sub.path();
-                        if !sub_path.is_dir() {
-                            continue;
-                        }
-                        let sub_lower = sub.file_name().to_string_lossy().to_lowercase();
-                        if is_protected_dir(&sub_lower) {
-                            continue;
-                        }
-                        for (tok, hint) in &tokens {
-                            if sub_lower.contains(tok) {
-                                let key = sub_path.to_string_lossy().to_lowercase();
-                                if seen_paths.insert(key) {
-                                    candidates.push((sub_path, hint.clone()));
+                // Escanear también subcarpetas dentro de %LOCALAPPDATA%\Programs y %LOCALAPPDATA%\Packages
+                if dir_lower == "programs" || dir_lower == "packages" {
+                    if let Ok(sub_entries) = fs::read_dir(&path) {
+                        for sub in sub_entries.flatten() {
+                            let sub_path = sub.path();
+                            if !sub_path.is_dir() {
+                                continue;
+                            }
+                            let sub_lower = sub.file_name().to_string_lossy().to_lowercase();
+                            if is_protected_dir(&sub_lower) {
+                                continue;
+                            }
+                            for (tok, hint) in &tokens {
+                                if sub_lower.contains(tok) {
+                                    let key = sub_path.to_string_lossy().to_lowercase();
+                                    if seen_paths.insert(key) {
+                                        candidates.push((sub_path, hint.clone()));
+                                    }
+                                    break;
                                 }
-                                break;
                             }
                         }
                     }
+                    continue;
                 }
-                continue;
-            }
 
-            if is_protected_dir(&dir_lower) {
-                continue;
-            }
-            for (tok, hint) in &tokens {
-                if dir_lower.contains(tok) {
-                    let key = path.to_string_lossy().to_lowercase();
-                    if seen_paths.insert(key) {
-                        candidates.push((path, hint.clone()));
+                if is_protected_dir(&dir_lower) {
+                    continue;
+                }
+                for (tok, hint) in &tokens {
+                    if dir_lower.contains(tok) {
+                        let key = path.to_string_lossy().to_lowercase();
+                        if seen_paths.insert(key) {
+                            candidates.push((path, hint.clone()));
+                        }
+                        break;
                     }
-                    break;
                 }
             }
         }
-    }
 
-    let mut items: Vec<LeftoverItem> = candidates
-        .into_par_iter()
-        .map(|(path, app_hint)| {
-            let size_bytes = folder_size(&path);
-            LeftoverItem {
-                path: path.to_string_lossy().to_string(),
-                app_hint,
-                size_bytes,
-            }
-        })
-        .collect();
+        let mut items: Vec<LeftoverItem> = candidates
+            .into_par_iter()
+            .map(|(path, app_hint)| {
+                let size_bytes = folder_size(&path);
+                LeftoverItem {
+                    path: path.to_string_lossy().to_string(),
+                    app_hint,
+                    size_bytes,
+                }
+            })
+            .collect();
 
-    items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
-    Ok(items)
+        items.sort_by(|a, b| b.size_bytes.cmp(&a.size_bytes));
+        Ok(items)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn remove_path_best_effort(path: &Path) -> Result<u64, String> {
@@ -766,57 +770,61 @@ fn remove_path_best_effort(path: &Path) -> Result<u64, String> {
 }
 
 #[tauri::command]
-pub fn delete_leftovers(paths: Vec<String>) -> Result<DeleteLeftoversResult, String> {
-    let allowed_roots: Vec<PathBuf> = allowed_leftover_roots()
-        .into_iter()
-        .filter_map(|p| fs::canonicalize(p).ok())
-        .collect();
+pub async fn delete_leftovers(paths: Vec<String>) -> Result<DeleteLeftoversResult, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let allowed_roots: Vec<PathBuf> = allowed_leftover_roots()
+            .into_iter()
+            .filter_map(|p| fs::canonicalize(p).ok())
+            .collect();
 
-    let mut freed_bytes = 0u64;
-    let mut deleted_paths = Vec::new();
-    let mut failed_paths = Vec::new();
+        let mut freed_bytes = 0u64;
+        let mut deleted_paths = Vec::new();
+        let mut failed_paths = Vec::new();
 
-    for raw in paths {
-        let p = PathBuf::from(&raw);
-        let Ok(canon) = fs::canonicalize(&p) else {
-            if !p.exists() {
-                deleted_paths.push(raw);
-            } else {
-                failed_paths.push(format!("{raw}: No se pudo resolver la ruta"));
-            }
-            continue;
-        };
+        for raw in paths {
+            let p = PathBuf::from(&raw);
+            let Ok(canon) = fs::canonicalize(&p) else {
+                if !p.exists() {
+                    deleted_paths.push(raw);
+                } else {
+                    failed_paths.push(format!("{raw}: No se pudo resolver la ruta"));
+                }
+                continue;
+            };
 
-        // Seguridad: solo permitir eliminar subcarpetas dentro de AppData/LocalAppData/ProgramData
-        let is_safe = allowed_roots
-            .iter()
-            .any(|root| canon.starts_with(root) && canon != *root);
-        if !is_safe {
-            failed_paths.push(format!("{raw}: Ruta fuera de los directorios permitidos"));
-            continue;
-        }
-
-        if let Some(name) = canon.file_name().map(|n| n.to_string_lossy().to_lowercase()) {
-            if is_protected_dir(&name) {
-                failed_paths.push(format!("{raw}: Carpeta protegida del sistema"));
+            // Seguridad: solo permitir eliminar subcarpetas dentro de AppData/LocalAppData/ProgramData
+            let is_safe = allowed_roots
+                .iter()
+                .any(|root| canon.starts_with(root) && canon != *root);
+            if !is_safe {
+                failed_paths.push(format!("{raw}: Ruta fuera de los directorios permitidos"));
                 continue;
             }
+
+            if let Some(name) = canon.file_name().map(|n| n.to_string_lossy().to_lowercase()) {
+                if is_protected_dir(&name) {
+                    failed_paths.push(format!("{raw}: Carpeta protegida del sistema"));
+                    continue;
+                }
+            }
+
+            match remove_path_best_effort(&canon) {
+                Ok(freed) => {
+                    freed_bytes = freed_bytes.saturating_add(freed);
+                    deleted_paths.push(raw);
+                }
+                Err(reason) => {
+                    failed_paths.push(format!("{raw}: {reason}"));
+                }
+            }
         }
 
-        match remove_path_best_effort(&canon) {
-            Ok(freed) => {
-                freed_bytes = freed_bytes.saturating_add(freed);
-                deleted_paths.push(raw);
-            }
-            Err(reason) => {
-                failed_paths.push(format!("{raw}: {reason}"));
-            }
-        }
-    }
-
-    Ok(DeleteLeftoversResult {
-        freed_bytes,
-        deleted_paths,
-        failed_paths,
+        Ok(DeleteLeftoversResult {
+            freed_bytes,
+            deleted_paths,
+            failed_paths,
+        })
     })
+    .await
+    .map_err(|e| e.to_string())?
 }

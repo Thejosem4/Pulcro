@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   FolderOpen,
@@ -28,29 +28,39 @@ function formatBytes(bytes: number): string {
 export default function Processes() {
   const [processes, setProcesses] = useState<ProcessItem[]>([]);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [sortKey, setSortKey] = useState<SortKey>("memory_bytes");
   const [sortAsc, setSortAsc] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [busyPid, setBusyPid] = useState<number | null>(null);
+  const inFlightRef = useRef(false);
+  const mountedRef = useRef(true);
 
   const load = useCallback(async () => {
-    if (document.hidden) return;
+    if (document.hidden || inFlightRef.current) return;
+    inFlightRef.current = true;
     try {
       const list = await invoke<ProcessItem[]>("list_processes");
-      setProcesses(list);
+      if (mountedRef.current) {
+        setProcesses(list);
+      }
     } catch {
       // Silencioso en modo navegador sin backend
+    } finally {
+      inFlightRef.current = false;
     }
   }, []);
 
   useEffect(() => {
-    load();
+    mountedRef.current = true;
+    void load();
     const timer = window.setInterval(load, 2000);
     const onVisibility = () => {
-      if (!document.hidden) load();
+      if (!document.hidden) void load();
     };
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      mountedRef.current = false;
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibility);
     };
@@ -66,7 +76,7 @@ export default function Processes() {
   };
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     const base = q
       ? processes.filter(
           (p) =>
@@ -105,7 +115,7 @@ export default function Processes() {
     });
 
     return sorted;
-  }, [processes, query, sortKey, sortAsc]);
+  }, [processes, deferredQuery, sortKey, sortAsc]);
 
   const handleOpenLocation = async (proc: ProcessItem) => {
     try {
@@ -284,6 +294,8 @@ export default function Processes() {
                   style={{
                     borderBottom: "1px solid var(--border)",
                     color: "var(--text-primary)",
+                    contentVisibility: "auto",
+                    containIntrinsicSize: "0 36px",
                   }}
                 >
                   <td style={{ padding: "10px 14px", maxWidth: 280 }}>

@@ -514,52 +514,65 @@ fn spec_recommended(spec: &PrivacySpec) -> bool {
     }
 }
 
-#[tauri::command]
-pub fn get_privacy_status() -> Result<PrivacySummary, String> {
+fn get_privacy_status_sync() -> PrivacySummary {
     let items: Vec<PrivacyItem> = PRIVACY_SPECS.iter().map(eval_spec).collect();
     let total = items.len();
     let active = items.iter().filter(|i| i.enabled).count();
-    Ok(PrivacySummary {
+    PrivacySummary {
         total,
         active,
         items,
+    }
+}
+
+#[tauri::command]
+pub async fn get_privacy_status() -> Result<PrivacySummary, String> {
+    tauri::async_runtime::spawn_blocking(get_privacy_status_sync)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn toggle_privacy_item(id: String, enable: bool) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let spec = PRIVACY_SPECS
+            .iter()
+            .find(|s| spec_id(s) == id)
+            .ok_or_else(|| format!("Protección de privacidad desconocida: {}", id))?;
+
+        apply_spec(spec, enable)?;
+        Ok(eval_spec(spec).enabled)
     })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn toggle_privacy_item(id: String, enable: bool) -> Result<bool, String> {
-    let spec = PRIVACY_SPECS
-        .iter()
-        .find(|s| spec_id(s) == id)
-        .ok_or_else(|| format!("Protección de privacidad desconocida: {}", id))?;
-
-    apply_spec(spec, enable)?;
-    Ok(eval_spec(spec).enabled)
-}
-
-#[tauri::command]
-pub fn apply_recommended_privacy() -> Result<PrivacySummary, String> {
-    let mut errors = Vec::new();
-    for spec in PRIVACY_SPECS {
-        if spec_recommended(spec) {
-            if let Err(e) = apply_spec(spec, true) {
-                errors.push(format!("{}: {}", spec_id(spec), e));
+pub async fn apply_recommended_privacy() -> Result<PrivacySummary, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut errors = Vec::new();
+        for spec in PRIVACY_SPECS {
+            if spec_recommended(spec) {
+                if let Err(e) = apply_spec(spec, true) {
+                    errors.push(format!("{}: {}", spec_id(spec), e));
+                }
             }
         }
-    }
 
-    let summary = get_privacy_status()?;
-    if !errors.is_empty() && summary.active == 0 {
-        return Err(format!(
-            "No se pudieron aplicar las protecciones recomendadas (ejecuta como administrador): {}",
-            errors.join(" | ")
-        ));
-    }
-    Ok(summary)
+        let summary = get_privacy_status_sync();
+        if !errors.is_empty() && summary.active == 0 {
+            return Err(format!(
+                "No se pudieron aplicar las protecciones recomendadas (ejecuta como administrador): {}",
+                errors.join(" | ")
+            ));
+        }
+        Ok(summary)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
-#[tauri::command]
-pub fn create_restore_point() -> Result<String, String> {
+pub fn create_restore_point_sync() -> Result<String, String> {
     let output = Command::new("powershell.exe")
         .args([
             "-NoProfile",
@@ -582,4 +595,11 @@ pub fn create_restore_point() -> Result<String, String> {
             detail
         ))
     }
+}
+
+#[tauri::command]
+pub async fn create_restore_point() -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(create_restore_point_sync)
+        .await
+        .map_err(|e| e.to_string())?
 }
