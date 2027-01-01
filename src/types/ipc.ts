@@ -95,6 +95,7 @@ export interface ProcessItem {
   disk_read_bytes: number;
   disk_write_bytes: number;
   threads: number;
+  icon_data_url?: string | null;
 }
 
 export interface FreeRamResult {
@@ -343,14 +344,27 @@ export interface DesktopState {
   hide_desktop_icons: boolean;
   hide_recycle_bin: boolean;
   hide_user_files: boolean;
+  hide_this_pc?: boolean;
+  hide_network?: boolean;
+  hide_control_panel?: boolean;
+  desktop_icon_size?: number;
+  desktop_align_grid?: boolean;
   apps_dark_mode: boolean;
   system_dark_mode: boolean;
+  accent_color?: string;
   taskbar_centered: boolean;
   searchbox_mode: number; // 0=oculta, 1=solo icono, 2=icono+etiqueta, 3=caja completa
   show_task_view: boolean;
   show_widgets: boolean;
   transparency_enabled: boolean;
+  animations_enabled?: boolean;
+  shadows_enabled?: boolean;
   wallpaper_path: string;
+  wallpaper_style?: "fill" | "fit" | "center";
+  wallpaper_color?: string;
+  show_file_extensions?: boolean;
+  show_hidden_files?: boolean;
+  classic_context_menu?: boolean;
   taskbar_autohide?: boolean;
   taskbar_glom_level?: number;
   show_seconds_clock?: boolean;

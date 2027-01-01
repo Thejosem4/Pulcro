@@ -34,6 +34,18 @@ const VISUAL_FX_PATH: &str =
 
 const CLSID_RECYCLE_BIN: &str = "{645FF040-5081-101B-9F08-00AA002F954E}";
 const CLSID_USER_FILES: &str = "{59031a47-3f72-44a7-89c5-5595fe6b30ee}";
+const CLSID_THIS_PC: &str = "{20D04FE0-3AEA-1069-A2D8-08002B30309D}";
+const CLSID_NETWORK: &str = "{F02C1A0D-BE21-4350-88B0-7367FC96EF3C}";
+const CLSID_CONTROL_PANEL: &str = "{5399E694-6CE5-4D6C-8FCE-1D8870FDCBA0}";
+
+const DESKTOP_BAGS_PATH: &str = r"Software\Microsoft\Windows\Shell\Bags\1\Desktop";
+const DWM_PATH: &str = r"SOFTWARE\Microsoft\Windows\DWM";
+const CONTROL_PANEL_DESKTOP_PATH: &str = r"Control Panel\Desktop";
+const CONTROL_PANEL_COLORS_PATH: &str = r"Control Panel\Colors";
+const CLASSIC_MENU_PARENT_PATH: &str =
+    r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}";
+const CLASSIC_MENU_CLSID_PATH: &str =
+    r"Software\Classes\CLSID\{86ca1aa0-34aa-4e8b-a509-50c905bae2a2}\InprocServer32";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DesktopState {
@@ -41,14 +53,27 @@ pub struct DesktopState {
     pub hide_desktop_icons: bool,
     pub hide_recycle_bin: bool,
     pub hide_user_files: bool,
+    pub hide_this_pc: bool,
+    pub hide_network: bool,
+    pub hide_control_panel: bool,
+    pub desktop_icon_size: u32,
+    pub desktop_align_grid: bool,
     pub apps_dark_mode: bool,
     pub system_dark_mode: bool,
+    pub accent_color: String,
+    pub animations_enabled: bool,
+    pub shadows_enabled: bool,
     pub taskbar_centered: bool,
     pub searchbox_mode: u32,
     pub show_task_view: bool,
     pub show_widgets: bool,
     pub transparency_enabled: bool,
     pub wallpaper_path: String,
+    pub wallpaper_style: String,
+    pub wallpaper_color: String,
+    pub show_file_extensions: bool,
+    pub show_hidden_files: bool,
+    pub classic_context_menu: bool,
     pub taskbar_autohide: bool,
     pub taskbar_glom_level: u32, // 0=siempre, 1=si está llena, 2=nunca
     pub show_seconds_clock: bool,
@@ -108,6 +133,88 @@ fn delete_hkcu_value(subkey: &str, name: &str) {
     if let Ok(key) = hkcu.open_subkey_with_flags(subkey, KEY_WRITE) {
         let _ = key.delete_value(name);
     }
+}
+
+fn read_hkcu_string(subkey: &str, name: &str, default: &str) -> String {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    hkcu.open_subkey_with_flags(subkey, KEY_READ)
+        .ok()
+        .and_then(|k| k.get_value::<String, _>(name).ok())
+        .unwrap_or_else(|| default.to_string())
+}
+
+fn write_hkcu_string(subkey: &str, name: &str, val: &str) -> Result<(), String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let (key, _) = hkcu
+        .create_subkey_with_flags(subkey, KEY_WRITE)
+        .map_err(|e| format!("No se pudo abrir {subkey}: {e}"))?;
+    key.set_value(name, &val)
+        .map_err(|e| format!("No se pudo escribir {name}: {e}"))
+}
+
+fn abgr_to_hex(abgr: u32) -> String {
+    let r = abgr & 0xFF;
+    let g = (abgr >> 8) & 0xFF;
+    let b = (abgr >> 16) & 0xFF;
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+fn hex_to_rgb(hex: &str) -> Result<(u8, u8, u8), String> {
+    let clean = hex.trim().trim_start_matches('#');
+    if clean.len() != 6 {
+        return Err("Color inválido; usa formato #rrggbb.".into());
+    }
+    let r = u8::from_str_radix(&clean[0..2], 16)
+        .map_err(|_| "Componente rojo inválido en color.".to_string())?;
+    let g = u8::from_str_radix(&clean[2..4], 16)
+        .map_err(|_| "Componente verde inválido en color.".to_string())?;
+    let b = u8::from_str_radix(&clean[4..6], 16)
+        .map_err(|_| "Componente azul inválido en color.".to_string())?;
+    Ok((r, g, b))
+}
+
+fn hex_to_abgr(hex: &str) -> Result<u32, String> {
+    let (r, g, b) = hex_to_rgb(hex)?;
+    Ok(0xFF00_0000 | ((b as u32) << 16) | ((g as u32) << 8) | (r as u32))
+}
+
+fn rgb_str_to_hex(rgb: &str) -> String {
+    let mut parts = rgb.split_whitespace();
+    let r = parts.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+    let g = parts.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+    let b = parts.next().and_then(|s| s.parse::<u8>().ok()).unwrap_or(0);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+fn read_wallpaper_style() -> String {
+    match read_hkcu_string(CONTROL_PANEL_DESKTOP_PATH, "WallpaperStyle", "10").as_str() {
+        "6" => "fit".to_string(),
+        "0" => "center".to_string(),
+        _ => "fill".to_string(),
+    }
+}
+
+fn is_classic_context_menu_enabled() -> bool {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    hkcu.open_subkey_with_flags(CLASSIC_MENU_CLSID_PATH, KEY_READ)
+        .ok()
+        .and_then(|k| k.get_value::<String, _>("").ok())
+        .map(|s| s.is_empty())
+        .unwrap_or(false)
+}
+
+fn set_classic_context_menu(enable: bool) -> Result<(), String> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if enable {
+        let (key, _) = hkcu
+            .create_subkey_with_flags(CLASSIC_MENU_CLSID_PATH, KEY_WRITE)
+            .map_err(|e| format!("No se pudo habilitar menú contextual clásico: {e}"))?;
+        key.set_value("", &"")
+            .map_err(|e| format!("No se pudo escribir InprocServer32: {e}"))?;
+    } else {
+        let _ = hkcu.delete_subkey_all(CLASSIC_MENU_PARENT_PATH);
+    }
+    Ok(())
 }
 
 fn get_taskbar_autohide() -> bool {
@@ -385,19 +492,36 @@ fn record_autohide_if_missing() -> Result<(), String> {
 }
 
 fn read_state_internal() -> DesktopState {
+    let fflags = read_hkcu_u32(DESKTOP_BAGS_PATH, "FFlags", 0);
+    let accent_abgr = read_hkcu_u32(DWM_PATH, "AccentColor", 0xFFD4_7800);
+    let bg_rgb = read_hkcu_string(CONTROL_PANEL_COLORS_PATH, "Background", "0 0 0");
+
     DesktopState {
         has_backup: backup_path().exists(),
         hide_desktop_icons: read_hkcu_u32(ADV_PATH, "HideIcons", 0) == 1,
         hide_recycle_bin: read_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_RECYCLE_BIN, 0) == 1,
         hide_user_files: read_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, 1) == 1,
+        hide_this_pc: read_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_THIS_PC, 1) == 1,
+        hide_network: read_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_NETWORK, 1) == 1,
+        hide_control_panel: read_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_CONTROL_PANEL, 1) == 1,
+        desktop_icon_size: read_hkcu_u32(DESKTOP_BAGS_PATH, "IconSize", 48),
+        desktop_align_grid: (fflags & 0x0000_0004) != 0,
         apps_dark_mode: read_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", 1) == 0,
         system_dark_mode: read_hkcu_u32(PERSONALIZE_PATH, "SystemUsesLightTheme", 1) == 0,
+        accent_color: abgr_to_hex(accent_abgr),
+        animations_enabled: read_hkcu_u32(ADV_PATH, "TaskbarAnimations", 1) == 1,
+        shadows_enabled: read_hkcu_u32(ADV_PATH, "ListviewShadow", 1) == 1,
         taskbar_centered: read_hkcu_u32(ADV_PATH, "TaskbarAl", 1) == 1,
         searchbox_mode: read_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 1),
         show_task_view: read_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 1) == 1,
         show_widgets: read_hkcu_u32(ADV_PATH, "TaskbarDa", 1) == 1,
         transparency_enabled: read_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 1) == 1,
         wallpaper_path: get_current_wallpaper(),
+        wallpaper_style: read_wallpaper_style(),
+        wallpaper_color: rgb_str_to_hex(&bg_rgb),
+        show_file_extensions: read_hkcu_u32(ADV_PATH, "HideFileExt", 1) == 0,
+        show_hidden_files: read_hkcu_u32(ADV_PATH, "Hidden", 2) == 1,
+        classic_context_menu: is_classic_context_menu_enabled(),
         taskbar_autohide: get_taskbar_autohide(),
         taskbar_glom_level: read_hkcu_u32(ADV_PATH, "TaskbarGlomLevel", 0).min(2),
         show_seconds_clock: read_hkcu_u32(ADV_PATH, "ShowSecondsInSystemClock", 0) == 1,
@@ -440,6 +564,99 @@ pub async fn apply_desktop_setting(
                 let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
                 write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, v)?;
                 refresh_desktop_view();
+            }
+            "hide_this_pc" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                record_extra_reg_if_missing("hide_this_pc", DESKTOP_ICONS_PATH, CLSID_THIS_PC)?;
+                write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_THIS_PC, v)?;
+                refresh_desktop_view();
+            }
+            "hide_network" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                record_extra_reg_if_missing("hide_network", DESKTOP_ICONS_PATH, CLSID_NETWORK)?;
+                write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_NETWORK, v)?;
+                refresh_desktop_view();
+            }
+            "hide_control_panel" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                record_extra_reg_if_missing(
+                    "hide_control_panel",
+                    DESKTOP_ICONS_PATH,
+                    CLSID_CONTROL_PANEL,
+                )?;
+                write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_CONTROL_PANEL, v)?;
+                refresh_desktop_view();
+            }
+            "desktop_icon_size" => {
+                let size = value.as_u64().unwrap_or(48).clamp(16, 256) as u32;
+                record_extra_reg_if_missing("desktop_icon_size", DESKTOP_BAGS_PATH, "IconSize")?;
+                write_hkcu_u32(DESKTOP_BAGS_PATH, "IconSize", size)?;
+                refresh_desktop_view();
+            }
+            "desktop_align_grid" => {
+                let enable = value.as_bool().unwrap_or(true);
+                record_extra_reg_if_missing("desktop_fflags", DESKTOP_BAGS_PATH, "FFlags")?;
+                let mut fflags = read_hkcu_u32(DESKTOP_BAGS_PATH, "FFlags", 0);
+                if enable {
+                    fflags |= 0x0000_0004;
+                } else {
+                    fflags &= !0x0000_0004;
+                }
+                write_hkcu_u32(DESKTOP_BAGS_PATH, "FFlags", fflags)?;
+                refresh_desktop_view();
+            }
+            "accent_color" => {
+                let hex = value.as_str().unwrap_or("#0078d4");
+                let abgr = hex_to_abgr(hex)?;
+                record_extra_reg_if_missing("accent_color", DWM_PATH, "AccentColor")?;
+                write_hkcu_u32(DWM_PATH, "AccentColor", abgr)?;
+            }
+            "animations_enabled" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                record_extra_reg_if_missing("animations_enabled", ADV_PATH, "TaskbarAnimations")?;
+                write_hkcu_u32(ADV_PATH, "TaskbarAnimations", v)?;
+            }
+            "shadows_enabled" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                record_extra_reg_if_missing("shadows_enabled", ADV_PATH, "ListviewShadow")?;
+                write_hkcu_u32(ADV_PATH, "ListviewShadow", v)?;
+            }
+            "wallpaper_style" => {
+                let style = value.as_str().unwrap_or("fill");
+                let reg_val = match style {
+                    "fit" => "6",
+                    "center" => "0",
+                    _ => "10",
+                };
+                write_hkcu_string(CONTROL_PANEL_DESKTOP_PATH, "WallpaperStyle", reg_val)?;
+                write_hkcu_string(CONTROL_PANEL_DESKTOP_PATH, "TileWallpaper", "0")?;
+                let current = get_current_wallpaper();
+                if !current.is_empty() && std::path::Path::new(&current).exists() {
+                    let _ = set_wallpaper_internal(&current);
+                }
+            }
+            "wallpaper_color" => {
+                let hex = value.as_str().unwrap_or("#000000");
+                let (r, g, b) = hex_to_rgb(hex)?;
+                write_hkcu_string(
+                    CONTROL_PANEL_COLORS_PATH,
+                    "Background",
+                    &format!("{r} {g} {b}"),
+                )?;
+            }
+            "show_file_extensions" => {
+                let hide = if value.as_bool().unwrap_or(false) { 0 } else { 1 };
+                record_extra_reg_if_missing("hide_file_ext", ADV_PATH, "HideFileExt")?;
+                write_hkcu_u32(ADV_PATH, "HideFileExt", hide)?;
+            }
+            "show_hidden_files" => {
+                let hidden = if value.as_bool().unwrap_or(false) { 1 } else { 2 };
+                record_extra_reg_if_missing("hidden_files", ADV_PATH, "Hidden")?;
+                write_hkcu_u32(ADV_PATH, "Hidden", hidden)?;
+            }
+            "classic_context_menu" => {
+                let enable = value.as_bool().unwrap_or(false);
+                set_classic_context_menu(enable)?;
             }
             "apps_dark_mode" => {
                 let light = if value.as_bool().unwrap_or(true) { 0 } else { 1 };
@@ -560,6 +777,8 @@ pub async fn apply_desktop_preset(preset: String) -> Result<DesktopState, String
                 write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
                 let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", 0);
                 write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 0)?;
+                let _ = write_hkcu_u32(ADV_PATH, "TaskbarAnimations", 0);
+                let _ = write_hkcu_u32(ADV_PATH, "ListviewShadow", 0);
                 let _ = write_hkcu_u32(VISUAL_FX_PATH, "VisualFXSetting", 2);
             }
             _ => return Err("Preset de escritorio desconocido".into()),
@@ -608,7 +827,7 @@ pub async fn restore_desktop_backup() -> Result<DesktopState, String> {
             let _ = set_taskbar_autohide(autohide);
         }
 
-        let extra_targets: [(&str, &str, &str); 7] = [
+        let extra_targets: [(&str, &str, &str); 18] = [
             ("taskbar_glom_level", ADV_PATH, "TaskbarGlomLevel"),
             ("show_seconds_clock", ADV_PATH, "ShowSecondsInSystemClock"),
             ("taskbar_end_task", TASKBAR_DEV_PATH, "TaskbarEndTask"),
@@ -616,6 +835,17 @@ pub async fn restore_desktop_backup() -> Result<DesktopState, String> {
             ("taskbar_badges", ADV_PATH, "TaskbarBadges"),
             ("taskbar_flashing", ADV_PATH, "TaskbarFlashing"),
             ("taskbar_color_prevalence", PERSONALIZE_PATH, "ColorPrevalence"),
+            ("hide_this_pc", DESKTOP_ICONS_PATH, CLSID_THIS_PC),
+            ("hide_network", DESKTOP_ICONS_PATH, CLSID_NETWORK),
+            ("hide_control_panel", DESKTOP_ICONS_PATH, CLSID_CONTROL_PANEL),
+            ("desktop_icon_size", DESKTOP_BAGS_PATH, "IconSize"),
+            ("desktop_fflags", DESKTOP_BAGS_PATH, "FFlags"),
+            ("accent_color", DWM_PATH, "AccentColor"),
+            ("animations_enabled", ADV_PATH, "TaskbarAnimations"),
+            ("shadows_enabled", ADV_PATH, "ListviewShadow"),
+            ("hide_file_ext", ADV_PATH, "HideFileExt"),
+            ("hidden_files", ADV_PATH, "Hidden"),
+            ("visual_fx_setting", VISUAL_FX_PATH, "VisualFXSetting"),
         ];
         for (backup_key, subkey, name) in extra_targets {
             if let Some(orig) = b.extra_reg.get(backup_key) {

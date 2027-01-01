@@ -314,31 +314,72 @@ export default function Processes() {
                   }}
                 >
                   <td style={{ padding: "10px 14px", maxWidth: 280 }}>
-                    <div
-                      style={{
-                        fontWeight: 500,
-                        overflow: "hidden",
-                        textOverflow: "ellipsis",
-                        whiteSpace: "nowrap",
-                      }}
-                      title={proc.exe_path || proc.name}
-                    >
-                      {proc.name || `PID ${proc.pid}`}
-                    </div>
-                    {proc.exe_path && (
-                      <div
-                        style={{
-                          fontSize: 11,
-                          color: "var(--text-secondary)",
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
-                          whiteSpace: "nowrap",
-                        }}
-                        title={proc.exe_path}
-                      >
-                        {proc.exe_path}
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0 }}>
+                      {proc.icon_data_url ? (
+                        <img
+                          src={proc.icon_data_url}
+                          alt=""
+                          width={24}
+                          height={24}
+                          loading="lazy"
+                          decoding="async"
+                          style={{
+                            width: 24,
+                            height: 24,
+                            objectFit: "contain",
+                            flexShrink: 0,
+                            borderRadius: 4,
+                          }}
+                        />
+                      ) : (
+                        <div
+                          aria-hidden="true"
+                          style={{
+                            width: 24,
+                            height: 24,
+                            flexShrink: 0,
+                            borderRadius: 6,
+                            background: "var(--bg-active)",
+                            color: "var(--accent-blue)",
+                            display: "inline-flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            fontSize: 11,
+                            fontWeight: 700,
+                            userSelect: "none",
+                          }}
+                        >
+                          {(proc.name || "P").charAt(0).toUpperCase()}
+                        </div>
+                      )}
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <div
+                          style={{
+                            fontWeight: 500,
+                            overflow: "hidden",
+                            textOverflow: "ellipsis",
+                            whiteSpace: "nowrap",
+                          }}
+                          title={proc.exe_path || proc.name}
+                        >
+                          {proc.name || `PID ${proc.pid}`}
+                        </div>
+                        {proc.exe_path && (
+                          <div
+                            style={{
+                              fontSize: 11,
+                              color: "var(--text-secondary)",
+                              overflow: "hidden",
+                              textOverflow: "ellipsis",
+                              whiteSpace: "nowrap",
+                            }}
+                            title={proc.exe_path}
+                          >
+                            {proc.exe_path}
+                          </div>
+                        )}
                       </div>
-                    )}
+                    </div>
                   </td>
                   <td style={{ padding: "10px 12px", textAlign: "right", color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
                     {proc.pid}

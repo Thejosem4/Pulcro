@@ -1,12 +1,14 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
   CheckCircle2,
+  FolderOpen,
   Image as ImageIcon,
   Layers,
+  LayoutGrid,
   Monitor,
-  Moon,
+  Palette,
   RefreshCw,
   RotateCcw,
   Sparkles,
@@ -15,19 +17,44 @@ import {
 import { DesktopState } from "../types/ipc";
 import { useI18n } from "../i18n";
 
+type PresetId = "minimal" | "ultralight";
+
+type ProfileStatus = "active" | "custom" | "inactive";
+
+interface ProfileDiffItem {
+  label: string;
+  current: string;
+  target: string;
+  changed: boolean;
+}
+
+function fileUrlFromPath(path: string): string {
+  if (!path) return "";
+  const normalized = path.replace(/\\/g, "/");
+  return `file:///${encodeURI(normalized)}`;
+}
+
 export default function Desktop() {
   const { tr } = useI18n();
   const [state, setState] = useState<DesktopState | null>(null);
   const [wallpaperInput, setWallpaperInput] = useState("");
+  const [accentInput, setAccentInput] = useState("#0078d4");
+  const [bgColorInput, setBgColorInput] = useState("#000000");
+  const [previewPreset, setPreviewPreset] = useState<PresetId | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [imgError, setImgError] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadState = async () => {
     try {
       const s = await invoke<DesktopState>("get_desktop_state");
       setState(s);
       setWallpaperInput(s.wallpaper_path || "");
+      setAccentInput(s.accent_color || "#0078d4");
+      setBgColorInput(s.wallpaper_color || "#000000");
+      setImgError(false);
     } catch (err) {
       setError(
         tr(
@@ -53,6 +80,9 @@ export default function Desktop() {
       });
       setState(next);
       setWallpaperInput(next.wallpaper_path || "");
+      if (next.accent_color) setAccentInput(next.accent_color);
+      if (next.wallpaper_color) setBgColorInput(next.wallpaper_color);
+      setImgError(false);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -60,7 +90,7 @@ export default function Desktop() {
     }
   };
 
-  const applyPreset = async (preset: "minimal" | "ultralight") => {
+  const applyPreset = async (preset: PresetId) => {
     setBusy(true);
     setError(null);
     setStatusMsg(null);
@@ -69,15 +99,16 @@ export default function Desktop() {
         preset,
       });
       setState(next);
+      setPreviewPreset(null);
       setStatusMsg(
         preset === "minimal"
           ? tr(
-              "Preset Minimalista (Launchpad) aplicado.",
-              "Minimalist (Launchpad) preset applied.",
+              "Perfil Minimalista (Launchpad) aplicado.",
+              "Minimalist (Launchpad) profile applied.",
             )
           : tr(
-              "Preset Ultraligero (Ahorro RAM/GPU) aplicado.",
-              "Ultralight (RAM/GPU Saver) preset applied.",
+              "Perfil Ultraligero aplicado (efectos visuales reducidos).",
+              "Ultralight profile applied (reduced visual effects).",
             ),
       );
     } catch (err) {
@@ -95,6 +126,10 @@ export default function Desktop() {
       const next = await invoke<DesktopState>("restore_desktop_backup");
       setState(next);
       setWallpaperInput(next.wallpaper_path || "");
+      if (next.accent_color) setAccentInput(next.accent_color);
+      if (next.wallpaper_color) setBgColorInput(next.wallpaper_color);
+      setPreviewPreset(null);
+      setImgError(false);
       setStatusMsg(
         tr(
           "Valores originales de Windows restaurados desde el respaldo.",
@@ -123,6 +158,182 @@ export default function Desktop() {
     }
   };
 
+  const handleBrowseWallpaper = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    // In Tauri/WebView2, File may expose a native path on some setups; otherwise inform user.
+    const maybePath = (file as File & { path?: string }).path;
+    if (maybePath) {
+      setWallpaperInput(maybePath);
+      setImgError(false);
+    } else {
+      setStatusMsg(
+        tr(
+          `Archivo seleccionado: "${file.name}". Pega la ruta completa en el campo si el navegador no la expone automáticamente.`,
+          `Selected file: "${file.name}". Paste the full path in the field if the browser does not expose it automatically.`,
+        ),
+      );
+    }
+    e.target.value = "";
+  };
+
+  const profileDiffs = useMemo(() => {
+    if (!state) return null;
+    const onOff = (v: boolean) => (v ? tr("activado", "on") : tr("desactivado", "off"));
+    const visHid = (hide: boolean) => (hide ? tr("ocultos", "hidden") : tr("visibles", "visible"));
+    const searchLabel = (m: number) => {
+      if (m === 0) return tr("oculta", "hidden");
+      if (m === 1) return tr("solo icono", "icon only");
+      if (m === 2) return tr("icono y etiqueta", "icon & label");
+      return tr("caja completa", "full box");
+    };
+
+    const minimal: ProfileDiffItem[] = [
+      {
+        label: tr("Iconos del escritorio", "Desktop icons"),
+        current: visHid(state.hide_desktop_icons),
+        target: tr("ocultos", "hidden"),
+        changed: !state.hide_desktop_icons,
+      },
+      {
+        label: tr("Barra de tareas", "Taskbar alignment"),
+        current: state.taskbar_centered ? tr("centrada", "centered") : tr("izquierda", "left"),
+        target: tr("centrada", "centered"),
+        changed: !state.taskbar_centered,
+      },
+      {
+        label: tr("Caja de búsqueda", "Search box"),
+        current: searchLabel(state.searchbox_mode),
+        target: tr("solo icono", "icon only"),
+        changed: state.searchbox_mode !== 1,
+      },
+      {
+        label: tr("Vista de tareas", "Task View"),
+        current: onOff(state.show_task_view),
+        target: tr("desactivado", "off"),
+        changed: state.show_task_view,
+      },
+      {
+        label: tr("Widgets", "Widgets"),
+        current: onOff(state.show_widgets),
+        target: tr("desactivado", "off"),
+        changed: state.show_widgets,
+      },
+      {
+        label: tr("Modo oscuro (apps)", "Dark mode (apps)"),
+        current: onOff(state.apps_dark_mode),
+        target: tr("activado", "on"),
+        changed: !state.apps_dark_mode,
+      },
+      {
+        label: tr("Modo oscuro (sistema)", "Dark mode (system)"),
+        current: onOff(state.system_dark_mode),
+        target: tr("activado", "on"),
+        changed: !state.system_dark_mode,
+      },
+      {
+        label: tr("Transparencia", "Transparency"),
+        current: onOff(state.transparency_enabled),
+        target: tr("activado", "on"),
+        changed: !state.transparency_enabled,
+      },
+    ];
+
+    const ultralight: ProfileDiffItem[] = [
+      {
+        label: tr("Caja de búsqueda", "Search box"),
+        current: searchLabel(state.searchbox_mode),
+        target: tr("oculta", "hidden"),
+        changed: state.searchbox_mode !== 0,
+      },
+      {
+        label: tr("Vista de tareas", "Task View"),
+        current: onOff(state.show_task_view),
+        target: tr("desactivado", "off"),
+        changed: state.show_task_view,
+      },
+      {
+        label: tr("Widgets", "Widgets"),
+        current: onOff(state.show_widgets),
+        target: tr("desactivado", "off"),
+        changed: state.show_widgets,
+      },
+      {
+        label: tr("Transparencia", "Transparency"),
+        current: onOff(state.transparency_enabled),
+        target: tr("desactivado", "off"),
+        changed: state.transparency_enabled,
+      },
+      {
+        label: tr("Animaciones", "Animations"),
+        current: onOff(state.animations_enabled ?? true),
+        target: tr("desactivado", "off"),
+        changed: state.animations_enabled ?? true,
+      },
+      {
+        label: tr("Sombras", "Shadows"),
+        current: onOff(state.shadows_enabled ?? true),
+        target: tr("desactivado", "off"),
+        changed: state.shadows_enabled ?? true,
+      },
+    ];
+
+    const statusOf = (items: ProfileDiffItem[]): ProfileStatus => {
+      const changedCount = items.filter((i) => i.changed).length;
+      if (changedCount === 0) return "active";
+      if (changedCount < items.length) return "custom";
+      return "inactive";
+    };
+
+    return {
+      minimal: { items: minimal, status: statusOf(minimal) },
+      ultralight: { items: ultralight, status: statusOf(ultralight) },
+    };
+  }, [state, tr]);
+
+  const statusBadge = (status: ProfileStatus) => {
+    if (status === "active") {
+      return (
+        <span
+          className="text-[10px] font-medium px-2 py-0.5 rounded-full"
+          style={{
+            background: "rgba(34,197,94,0.16)",
+            color: "var(--success)",
+          }}
+        >
+          {tr("Activo", "Active")}
+        </span>
+      );
+    }
+    if (status === "custom") {
+      return (
+        <span
+          className="text-[10px] font-medium px-2 py-0.5 rounded-full"
+          style={{
+            background: "rgba(245,158,11,0.16)",
+            color: "var(--warning)",
+          }}
+        >
+          {tr("Personalizado", "Custom")}
+        </span>
+      );
+    }
+    return (
+      <span className="text-[10px] font-medium px-2 py-0.5 rounded-full opacity-60 border" style={{ borderColor: "var(--border)" }}>
+        {tr("No aplicado", "Not applied")}
+      </span>
+    );
+  };
+
+  const restartBadge = (
+    <span
+      className="text-[10px] px-1.5 py-0.5 rounded border opacity-75 ml-2"
+      style={{ borderColor: "var(--border)" }}
+    >
+      {tr("Requiere reiniciar Explorador", "Requires Explorer restart")}
+    </span>
+  );
+
   return (
     <div className="p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -147,8 +358,8 @@ export default function Desktop() {
             disabled={busy}
             className="btn btn-secondary text-xs"
             title={tr(
-              "Útil si alguna compilación de Windows 11 tarda en refrescar la barra",
-              "Useful if a Windows 11 build takes time to refresh the taskbar",
+              "Útil para aplicar cambios del menú contextual clásico o refrescar la barra de tareas",
+              "Useful to apply classic context menu changes or refresh the taskbar",
             )}
           >
             <RefreshCw size={14} />
@@ -186,17 +397,24 @@ export default function Desktop() {
         </div>
       )}
 
-      {/* Presets de 1 clic */}
+      {/* 1. Perfiles rápidos con estado real y vista previa */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-        <button
-          type="button"
-          onClick={() => applyPreset("minimal")}
-          disabled={busy}
-          className="card text-left hover:border-blue-500/50 transition-colors cursor-pointer space-y-1"
+        <div
+          className="card text-left space-y-2 transition-colors"
+          style={
+            profileDiffs?.minimal.status === "active"
+              ? { borderColor: "var(--success)" }
+              : previewPreset === "minimal"
+                ? { borderColor: "var(--accent)" }
+                : undefined
+          }
         >
-          <div className="font-semibold text-sm flex items-center gap-2">
-            <Sparkles size={15} style={{ color: "var(--accent)" }} />
-            <span>{tr("Estilo Minimalista (Launchpad)", "Minimalist Style (Launchpad)")}</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-semibold text-sm flex items-center gap-2">
+              <Sparkles size={15} style={{ color: "var(--accent)" }} />
+              <span>{tr("Minimalista (Launchpad)", "Minimalist (Launchpad)")}</span>
+            </div>
+            {profileDiffs && statusBadge(profileDiffs.minimal.status)}
           </div>
           <p className="text-xs opacity-70">
             {tr(
@@ -204,25 +422,74 @@ export default function Desktop() {
               "Hides desktop icons, centers taskbar, sets search to icon, disables widgets and enables transparent dark mode.",
             )}
           </p>
-        </button>
+          <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                setPreviewPreset(previewPreset === "minimal" ? null : "minimal")
+              }
+              className="btn btn-secondary text-xs"
+            >
+              {tr("Vista previa", "Preview")}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => applyPreset("minimal")}
+              className="btn btn-primary text-xs"
+            >
+              {tr("Aplicar perfil", "Apply profile")}
+            </button>
+          </div>
+        </div>
 
-        <button
-          type="button"
-          onClick={() => applyPreset("ultralight")}
-          disabled={busy}
-          className="card text-left hover:border-emerald-500/50 transition-colors cursor-pointer space-y-1"
+        <div
+          className="card text-left space-y-2 transition-colors"
+          style={
+            profileDiffs?.ultralight.status === "active"
+              ? { borderColor: "var(--success)" }
+              : previewPreset === "ultralight"
+                ? { borderColor: "var(--accent)" }
+                : undefined
+          }
         >
-          <div className="font-semibold text-sm flex items-center gap-2">
-            <Zap size={15} style={{ color: "var(--success)" }} />
-            <span>{tr("Modo Ultraligero (Ahorro RAM/GPU)", "Ultralight Mode (RAM/GPU Saver)")}</span>
+          <div className="flex items-center justify-between gap-2">
+            <div className="font-semibold text-sm flex items-center gap-2">
+              <Zap size={15} style={{ color: "var(--success)" }} />
+              <span>{tr("Modo Ultraligero", "Ultralight Mode")}</span>
+            </div>
+            {profileDiffs && statusBadge(profileDiffs.ultralight.status)}
           </div>
           <p className="text-xs opacity-70">
             {tr(
-              "Desactiva transparencia, búsqueda/widgets y efectos visuales innecesarios.",
-              "Disables transparency, search/widgets and unnecessary visual effects.",
+              "Desactiva animaciones, sombras, transparencia, búsqueda y widgets para una interfaz más directa.",
+              "Turns off animations, shadows, transparency, search and widgets for a simpler interface.",
             )}
           </p>
-        </button>
+          <div className="flex gap-2 pt-1">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() =>
+                setPreviewPreset(
+                  previewPreset === "ultralight" ? null : "ultralight",
+                )
+              }
+              className="btn btn-secondary text-xs"
+            >
+              {tr("Vista previa", "Preview")}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => applyPreset("ultralight")}
+              className="btn btn-primary text-xs"
+            >
+              {tr("Aplicar perfil", "Apply profile")}
+            </button>
+          </div>
+        </div>
 
         <button
           type="button"
@@ -248,13 +515,274 @@ export default function Desktop() {
         </button>
       </div>
 
+      {/* Panel de vista previa de cambios */}
+      {previewPreset && profileDiffs && (
+        <div className="card space-y-3" style={{ borderColor: "var(--accent)" }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-semibold">
+              {previewPreset === "minimal"
+                ? tr(
+                    "Vista previa: Perfil Minimalista (Launchpad)",
+                    "Preview: Minimalist (Launchpad) Profile",
+                  )
+                : tr(
+                    "Vista previa: Modo Ultraligero",
+                    "Preview: Ultralight Mode",
+                  )}
+            </h3>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setPreviewPreset(null)}
+                className="btn btn-secondary text-xs"
+              >
+                {tr("Cancelar", "Cancel")}
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => applyPreset(previewPreset)}
+                className="btn btn-primary text-xs"
+              >
+                {tr("Aplicar perfil", "Apply profile")}
+              </button>
+            </div>
+          </div>
+
+          <ul className="space-y-1.5 text-xs">
+            {profileDiffs[previewPreset].items.map((item) => (
+              <li
+                key={item.label}
+                className="flex items-center justify-between gap-3 py-1 border-b last:border-b-0"
+                style={{ borderColor: "var(--border)" }}
+              >
+                <span className="font-medium">{item.label}</span>
+                <span className={item.changed ? "opacity-100" : "opacity-55"}>
+                  {item.changed
+                    ? `${item.current} → ${item.target}`
+                    : `${item.current} (${tr("sin cambios", "no change")})`}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
       {state && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Escritorio y Tema */}
+          {/* 2. Apariencia */}
           <div className="card space-y-4">
             <h2 className="text-sm font-semibold flex items-center gap-2">
-              <Moon size={16} />
-              <span>{tr("Escritorio y Apariencia", "Desktop & Appearance")}</span>
+              <Palette size={16} />
+              <span>{tr("Apariencia", "Appearance")}</span>
+            </h2>
+
+            <label className="flex items-center justify-between text-sm cursor-pointer">
+              <span>{tr("Modo oscuro en aplicaciones de Windows", "Dark mode for Windows apps")}</span>
+              <input
+                type="checkbox"
+                checked={state.apps_dark_mode}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("apps_dark_mode", e.target.checked)
+                }
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-sm cursor-pointer">
+              <span>{tr("Modo oscuro en barra y sistema", "Dark mode for taskbar & system")}</span>
+              <input
+                type="checkbox"
+                checked={state.system_dark_mode}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("system_dark_mode", e.target.checked)
+                }
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-sm cursor-pointer">
+              <span>{tr("Transparencia de Windows (Acrílico)", "Windows transparency (Acrylic)")}</span>
+              <input
+                type="checkbox"
+                checked={state.transparency_enabled}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("transparency_enabled", e.target.checked)
+                }
+              />
+            </label>
+
+            <div className="flex items-center justify-between text-sm gap-2">
+              <span>{tr("Color de acento de Windows", "Windows accent color")}</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={accentInput}
+                  disabled={busy}
+                  onChange={(e) => setAccentInput(e.target.value)}
+                  className="w-8 h-7 rounded cursor-pointer border bg-transparent"
+                  style={{ borderColor: "var(--border)" }}
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => updateSetting("accent_color", accentInput)}
+                  className="btn btn-secondary text-xs"
+                >
+                  {tr("Aplicar", "Apply")}
+                </button>
+              </div>
+            </div>
+
+            <div className="pt-2 border-t space-y-3" style={{ borderColor: "var(--border)" }}>
+              <div className="text-xs font-medium opacity-70">
+                {tr("Efectos visuales", "Visual effects")}
+              </div>
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>{tr("Animaciones", "Animations")}</span>
+                <input
+                  type="checkbox"
+                  checked={state.animations_enabled ?? true}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("animations_enabled", e.target.checked)
+                  }
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>{tr("Sombras en iconos y listas", "Shadows on icons & lists")}</span>
+                <input
+                  type="checkbox"
+                  checked={state.shadows_enabled ?? true}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("shadows_enabled", e.target.checked)
+                  }
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* 3. Fondo de escritorio */}
+          <div className="card space-y-4">
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <ImageIcon size={16} />
+              <span>{tr("Fondo de escritorio", "Wallpaper")}</span>
+            </h2>
+
+            <div className="space-y-2">
+              <label className="text-xs font-medium opacity-80">
+                {tr("Ruta de la imagen", "Image path")}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={wallpaperInput}
+                  onChange={(e) => {
+                    setWallpaperInput(e.target.value);
+                    setImgError(false);
+                  }}
+                  className="input flex-1 text-xs"
+                  placeholder="C:\Windows\Web\Wallpaper\..."
+                />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={handleBrowseWallpaper}
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="btn btn-secondary text-xs flex items-center gap-1"
+                >
+                  <FolderOpen size={13} />
+                  <span>{tr("Examinar", "Browse")}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => updateSetting("wallpaper_path", wallpaperInput)}
+                  disabled={busy}
+                  className="btn btn-secondary text-xs"
+                >
+                  {tr("Aplicar", "Apply")}
+                </button>
+              </div>
+            </div>
+
+            {/* Miniatura o color sólido */}
+            <div
+              className="rounded-lg overflow-hidden border h-28 flex items-center justify-center"
+              style={{
+                borderColor: "var(--border)",
+                background: bgColorInput,
+              }}
+            >
+              {state.wallpaper_path && !imgError ? (
+                <img
+                  src={fileUrlFromPath(state.wallpaper_path)}
+                  alt={tr("Vista previa del fondo", "Wallpaper preview")}
+                  className="w-full h-full object-cover"
+                  onError={() => setImgError(true)}
+                />
+              ) : (
+                <span className="text-xs px-2 py-1 rounded bg-black/40 text-white">
+                  {state.wallpaper_path
+                    ? tr("Vista previa no disponible", "Preview unavailable")
+                    : tr("Color sólido actual", "Current solid color")}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between text-sm">
+              <span>{tr("Tipo de ajuste", "Fit style")}</span>
+              <select
+                value={state.wallpaper_style ?? "fill"}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("wallpaper_style", e.target.value)
+                }
+                className="select text-xs"
+              >
+                <option value="fill">{tr("Rellenar", "Fill")}</option>
+                <option value="fit">{tr("Ajustar", "Fit")}</option>
+                <option value="center">{tr("Centrar", "Center")}</option>
+              </select>
+            </div>
+
+            <div className="flex items-center justify-between text-sm gap-2">
+              <span>{tr("Color sólido de fondo", "Solid background color")}</span>
+              <div className="flex items-center gap-2">
+                <input
+                  type="color"
+                  value={bgColorInput}
+                  disabled={busy}
+                  onChange={(e) => setBgColorInput(e.target.value)}
+                  className="w-8 h-7 rounded cursor-pointer border bg-transparent"
+                  style={{ borderColor: "var(--border)" }}
+                />
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => updateSetting("wallpaper_color", bgColorInput)}
+                  className="btn btn-secondary text-xs"
+                >
+                  {tr("Aplicar", "Apply")}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* 4. Escritorio (Iconos y cuadrícula) */}
+          <div className="card space-y-4">
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <LayoutGrid size={16} />
+              <span>{tr("Escritorio", "Desktop")}</span>
             </h2>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
@@ -282,7 +810,7 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>{tr("Ocultar carpeta de usuario en escritorio", "Hide user folder on desktop")}</span>
+              <span>{tr("Ocultar archivos de usuario", "Hide user files")}</span>
               <input
                 type="checkbox"
                 checked={state.hide_user_files}
@@ -294,133 +822,189 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>{tr("Modo oscuro en aplicaciones de Windows", "Dark mode for Windows apps")}</span>
+              <span>{tr("Ocultar Este equipo", "Hide This PC")}</span>
               <input
                 type="checkbox"
-                checked={state.apps_dark_mode}
+                checked={state.hide_this_pc ?? true}
                 disabled={busy}
                 onChange={(e) =>
-                  updateSetting("apps_dark_mode", e.target.checked)
+                  updateSetting("hide_this_pc", e.target.checked)
                 }
               />
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>{tr("Modo oscuro en barra y sistema", "Dark mode for taskbar & system")}</span>
+              <span>{tr("Ocultar Red", "Hide Network")}</span>
               <input
                 type="checkbox"
-                checked={state.system_dark_mode}
+                checked={state.hide_network ?? true}
                 disabled={busy}
                 onChange={(e) =>
-                  updateSetting("system_dark_mode", e.target.checked)
+                  updateSetting("hide_network", e.target.checked)
                 }
               />
             </label>
 
-            <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
-              <label className="text-xs font-medium opacity-80 flex items-center gap-1.5">
-                <ImageIcon size={14} />
-                <span>{tr("Fondo de pantalla (ruta de imagen)", "Wallpaper (image path)")}</span>
-              </label>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={wallpaperInput}
-                  onChange={(e) => setWallpaperInput(e.target.value)}
-                  className="input flex-1 text-xs"
-                  placeholder="C:\Windows\Web\Wallpaper\..."
-                />
-                <button
-                  type="button"
-                  onClick={() => updateSetting("wallpaper_path", wallpaperInput)}
+            <label className="flex items-center justify-between text-sm cursor-pointer">
+              <span>{tr("Ocultar Panel de control", "Hide Control Panel")}</span>
+              <input
+                type="checkbox"
+                checked={state.hide_control_panel ?? true}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("hide_control_panel", e.target.checked)
+                }
+              />
+            </label>
+
+            <div className="pt-2 border-t space-y-3" style={{ borderColor: "var(--border)" }}>
+              <div className="flex items-center justify-between text-sm">
+                <span>{tr("Tamaño de iconos", "Icon size")}</span>
+                <select
+                  value={
+                    (state.desktop_icon_size ?? 48) <= 32
+                      ? 32
+                      : (state.desktop_icon_size ?? 48) >= 96
+                        ? 96
+                        : 48
+                  }
                   disabled={busy}
-                  className="btn btn-secondary text-xs"
+                  onChange={(e) =>
+                    updateSetting("desktop_icon_size", Number(e.target.value))
+                  }
+                  className="select text-xs"
                 >
-                  {tr("Aplicar", "Apply")}
-                </button>
+                  <option value={32}>{tr("Pequeño", "Small")}</option>
+                  <option value={48}>{tr("Mediano", "Medium")}</option>
+                  <option value={96}>{tr("Grande", "Large")}</option>
+                </select>
               </div>
+
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>{tr("Alinear iconos a la cuadrícula", "Align icons to grid")}</span>
+                <input
+                  type="checkbox"
+                  checked={state.desktop_align_grid ?? true}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("desktop_align_grid", e.target.checked)
+                  }
+                />
+              </label>
             </div>
           </div>
 
-          {/* Barra de Tareas */}
+          {/* 5. Explorador de archivos */}
           <div className="card space-y-4">
+            <h2 className="text-sm font-semibold flex items-center gap-2">
+              <FolderOpen size={16} />
+              <span>{tr("Explorador de archivos", "File Explorer")}</span>
+            </h2>
+
+            <label className="flex items-center justify-between text-sm cursor-pointer">
+              <span>{tr("Mostrar extensiones de archivo", "Show file extensions")}</span>
+              <input
+                type="checkbox"
+                checked={state.show_file_extensions ?? false}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("show_file_extensions", e.target.checked)
+                }
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-sm cursor-pointer">
+              <span>{tr("Mostrar archivos ocultos", "Show hidden files")}</span>
+              <input
+                type="checkbox"
+                checked={state.show_hidden_files ?? false}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("show_hidden_files", e.target.checked)
+                }
+              />
+            </label>
+
+            <label className="flex items-center justify-between text-sm cursor-pointer">
+              <span className="flex items-center flex-wrap">
+                {tr("Menú contextual clásico (Windows 11)", "Classic context menu (Windows 11)")}
+                {restartBadge}
+              </span>
+              <input
+                type="checkbox"
+                checked={state.classic_context_menu ?? false}
+                disabled={busy}
+                onChange={(e) =>
+                  updateSetting("classic_context_menu", e.target.checked)
+                }
+              />
+            </label>
+          </div>
+
+          {/* 6. Barra de Tareas */}
+          <div className="card space-y-4 lg:col-span-2">
             <h2 className="text-sm font-semibold flex items-center gap-2">
               <Layers size={16} />
               <span>{tr("Barra de Tareas", "Taskbar")}</span>
             </h2>
 
-            <div className="flex items-center justify-between text-sm">
-              <span>{tr("Alineación de iconos", "Icon alignment")}</span>
-              <select
-                value={state.taskbar_centered ? "center" : "left"}
-                disabled={busy}
-                onChange={(e) =>
-                  updateSetting("taskbar_centered", e.target.value === "center")
-                }
-                className="select text-xs"
-              >
-                <option value="center">{tr("Centrada", "Centered")}</option>
-                <option value="left">{tr("Izquierda", "Left")}</option>
-              </select>
-            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
+              <div className="flex items-center justify-between text-sm">
+                <span>{tr("Alineación de iconos", "Icon alignment")}</span>
+                <select
+                  value={state.taskbar_centered ? "center" : "left"}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("taskbar_centered", e.target.value === "center")
+                  }
+                  className="select text-xs"
+                >
+                  <option value="center">{tr("Centrada", "Centered")}</option>
+                  <option value="left">{tr("Izquierda", "Left")}</option>
+                </select>
+              </div>
 
-            <div className="flex items-center justify-between text-sm">
-              <span>{tr("Caja de búsqueda", "Search box")}</span>
-              <select
-                value={state.searchbox_mode}
-                disabled={busy}
-                onChange={(e) =>
-                  updateSetting("searchbox_mode", Number(e.target.value))
-                }
-                className="select text-xs"
-              >
-                <option value={0}>{tr("Oculta", "Hidden")}</option>
-                <option value={1}>{tr("Solo icono", "Icon only")}</option>
-                <option value={2}>{tr("Icono y etiqueta", "Icon and label")}</option>
-                <option value={3}>{tr("Caja completa", "Full box")}</option>
-              </select>
-            </div>
+              <div className="flex items-center justify-between text-sm">
+                <span>{tr("Caja de búsqueda", "Search box")}</span>
+                <select
+                  value={state.searchbox_mode}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("searchbox_mode", Number(e.target.value))
+                  }
+                  className="select text-xs"
+                >
+                  <option value={0}>{tr("Oculta", "Hidden")}</option>
+                  <option value={1}>{tr("Solo icono", "Icon only")}</option>
+                  <option value={2}>{tr("Icono y etiqueta", "Icon and label")}</option>
+                  <option value={3}>{tr("Caja completa", "Full box")}</option>
+                </select>
+              </div>
 
-            <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>{tr("Mostrar botón Vista de tareas", "Show Task View button")}</span>
-              <input
-                type="checkbox"
-                checked={state.show_task_view}
-                disabled={busy}
-                onChange={(e) =>
-                  updateSetting("show_task_view", e.target.checked)
-                }
-              />
-            </label>
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>{tr("Mostrar botón Vista de tareas", "Show Task View button")}</span>
+                <input
+                  type="checkbox"
+                  checked={state.show_task_view}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("show_task_view", e.target.checked)
+                  }
+                />
+              </label>
 
-            <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>{tr("Mostrar Widgets", "Show Widgets")}</span>
-              <input
-                type="checkbox"
-                checked={state.show_widgets}
-                disabled={busy}
-                onChange={(e) =>
-                  updateSetting("show_widgets", e.target.checked)
-                }
-              />
-            </label>
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>{tr("Mostrar Widgets", "Show Widgets")}</span>
+                <input
+                  type="checkbox"
+                  checked={state.show_widgets}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("show_widgets", e.target.checked)
+                  }
+                />
+              </label>
 
-            <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>{tr("Transparencia de Windows (Acrílico)", "Windows transparency (Acrylic)")}</span>
-              <input
-                type="checkbox"
-                checked={state.transparency_enabled}
-                disabled={busy}
-                onChange={(e) =>
-                  updateSetting("transparency_enabled", e.target.checked)
-                }
-              />
-            </label>
-
-            <div
-              className="pt-3 border-t space-y-3"
-              style={{ borderColor: "var(--border)" }}
-            >
               <label className="flex items-center justify-between text-sm cursor-pointer">
                 <span>{tr("Ocultar barra automáticamente", "Auto-hide taskbar")}</span>
                 <input

@@ -347,13 +347,28 @@ fn write_registry_value(
 ) -> Result<(), String> {
     let root = hive.root_key();
     let (key, _) = root.create_subkey(subkey).map_err(|e| {
-        format!(
-            "No se pudo abrir/crear la clave de registro (¿ejecutando como administrador?): {}",
-            e
-        )
+        if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(5) {
+            format!(
+                "Permiso denegado al acceder a {}: ejecuta Pulcro como Administrador (botón de escudo en la barra lateral) para aplicar este ajuste. ({})",
+                value_name, e
+            )
+        } else {
+            format!(
+                "No se pudo abrir/crear la clave de registro (¿ejecutando como administrador?): {}",
+                e
+            )
+        }
     })?;
-    key.set_value(value_name, &value)
-        .map_err(|e| format!("No se pudo escribir {}: {}", value_name, e))?;
+    key.set_value(value_name, &value).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(5) {
+            format!(
+                "Permiso denegado al escribir {}: Windows bloquea este cambio sin privilegios de Administrador (ejecuta Pulcro como Administrador). ({})",
+                value_name, e
+            )
+        } else {
+            format!("No se pudo escribir {}: {}", value_name, e)
+        }
+    })?;
     Ok(())
 }
 

@@ -28,9 +28,12 @@ pub struct ProcessItem {
     pub disk_read_bytes: u64,
     pub disk_write_bytes: u64,
     pub threads: u32,
+    pub icon_data_url: Option<String>,
 }
 
 static LAST_PROCESSES: Lazy<Mutex<Vec<ProcessItem>>> = Lazy::new(|| Mutex::new(Vec::new()));
+static ICON_CACHE: Lazy<Mutex<HashMap<String, Option<String>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
 
 fn snapshot_thread_and_parent_maps() -> (HashMap<u32, u32>, HashMap<u32, u32>) {
     let mut threads = HashMap::new();
@@ -104,11 +107,52 @@ pub async fn list_processes(state: State<'_, AppState>) -> Result<Vec<ProcessIte
                     disk_read_bytes: disk.total_read_bytes,
                     disk_write_bytes: disk.total_written_bytes,
                     threads: thread_map.get(&pid_u32).copied().unwrap_or(0),
+                    icon_data_url: None,
                 }
             })
             .collect();
 
         drop(sys);
+
+        let mut uncached: HashMap<String, String> = HashMap::new();
+        let mut resolved_icons: HashMap<String, Option<String>> = HashMap::new();
+        if let Ok(cache) = ICON_CACHE.lock() {
+            for item in &items {
+                if item.exe_path.is_empty() {
+                    continue;
+                }
+                let key = item.exe_path.to_lowercase();
+                if let Some(cached) = cache.get(&key) {
+                    resolved_icons.entry(key).or_insert_with(|| cached.clone());
+                } else {
+                    uncached.entry(key).or_insert_with(|| item.exe_path.clone());
+                }
+            }
+        }
+
+        if !uncached.is_empty() {
+            let mut newly_extracted: Vec<(String, Option<String>)> =
+                Vec::with_capacity(uncached.len());
+            for (key, path) in uncached {
+                let icon = crate::modules::hooks::extract_icon_from_spec(&path, 32);
+                resolved_icons.insert(key.clone(), icon.clone());
+                newly_extracted.push((key, icon));
+            }
+            if let Ok(mut cache) = ICON_CACHE.lock() {
+                for (key, icon) in newly_extracted {
+                    cache.insert(key, icon);
+                }
+            }
+        }
+
+        for item in &mut items {
+            if !item.exe_path.is_empty() {
+                let key = item.exe_path.to_lowercase();
+                if let Some(icon) = resolved_icons.get(&key) {
+                    item.icon_data_url = icon.clone();
+                }
+            }
+        }
 
         items.sort_by(|a, b| b.memory_bytes.cmp(&a.memory_bytes));
 
