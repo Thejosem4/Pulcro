@@ -365,6 +365,8 @@ fn main() {
             modules::desktop::apply_desktop_preset,
             modules::desktop::restore_desktop_backup,
             modules::desktop::restart_explorer_shell,
+            modules::desktop::get_wallpaper_preview,
+            modules::desktop::open_taskbar_settings,
             // Fase 4: Gestor Persistente de Tareas en Segundo Plano
             modules::jobs::get_jobs_snapshot,
             modules::jobs::cancel_job,

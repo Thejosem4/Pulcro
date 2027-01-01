@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import {
   AlertTriangle,
   CheckCircle2,
+  ExternalLink,
   FolderOpen,
   Image as ImageIcon,
   Layers,
@@ -28,12 +29,6 @@ interface ProfileDiffItem {
   changed: boolean;
 }
 
-function fileUrlFromPath(path: string): string {
-  if (!path) return "";
-  const normalized = path.replace(/\\/g, "/");
-  return `file:///${encodeURI(normalized)}`;
-}
-
 export default function Desktop() {
   const { tr } = useI18n();
   const [state, setState] = useState<DesktopState | null>(null);
@@ -44,8 +39,41 @@ export default function Desktop() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [wallpaperPreview, setWallpaperPreview] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const path = state?.wallpaper_path ?? "";
+    if (!path) {
+      setWallpaperPreview(null);
+      return;
+    }
+    invoke<string | null>("get_wallpaper_preview", { path })
+      .then((dataUrl) => {
+        if (!cancelled) {
+          setWallpaperPreview(dataUrl);
+          setImgError(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setWallpaperPreview(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [state?.wallpaper_path]);
+
+  const openWindowsTaskbarSettings = async () => {
+    try {
+      await invoke("open_taskbar_settings");
+    } catch (err) {
+      setError(String(err));
+    }
+  };
 
   const loadState = async () => {
     try {
@@ -723,11 +751,17 @@ export default function Desktop() {
                 background: bgColorInput,
               }}
             >
-              {state.wallpaper_path && !imgError ? (
+              {wallpaperPreview && !imgError ? (
                 <img
-                  src={fileUrlFromPath(state.wallpaper_path)}
+                  src={wallpaperPreview}
                   alt={tr("Vista previa del fondo", "Wallpaper preview")}
-                  className="w-full h-full object-cover"
+                  className={
+                    state.wallpaper_style === "fit"
+                      ? "w-full h-full object-contain"
+                      : state.wallpaper_style === "center"
+                        ? "w-full h-full object-none"
+                        : "w-full h-full object-cover"
+                  }
                   onError={() => setImgError(true)}
                 />
               ) : (
@@ -1001,8 +1035,26 @@ export default function Desktop() {
                 />
               </label>
 
-              <label className="flex items-center justify-between text-sm cursor-pointer">
-                <span>{tr("Mostrar Widgets", "Show Widgets")}</span>
+              <div className="flex items-center justify-between gap-2 text-sm">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span>{tr("Mostrar Widgets", "Show Widgets")}</span>
+                  <button
+                    type="button"
+                    onClick={openWindowsTaskbarSettings}
+                    className="inline-flex items-center justify-center rounded p-1 border-0 bg-transparent cursor-pointer opacity-70 hover:opacity-100"
+                    style={{ color: "var(--accent-blue)" }}
+                    title={tr(
+                      "Abrir Configuración de Windows → Barra de tareas (Windows 11 protege TaskbarDa)",
+                      "Open Windows Settings → Taskbar (Windows 11 protects TaskbarDa)",
+                    )}
+                    aria-label={tr(
+                      "Abrir configuración de barra de tareas en Windows",
+                      "Open Windows taskbar settings",
+                    )}
+                  >
+                    <ExternalLink size={13} />
+                  </button>
+                </div>
                 <input
                   type="checkbox"
                   checked={state.show_widgets}
@@ -1011,7 +1063,7 @@ export default function Desktop() {
                     updateSetting("show_widgets", e.target.checked)
                   }
                 />
-              </label>
+              </div>
 
               <label className="flex items-center justify-between text-sm cursor-pointer">
                 <span>{tr("Ocultar barra automáticamente", "Auto-hide taskbar")}</span>

@@ -883,3 +883,74 @@ pub async fn restart_explorer_shell() -> Result<(), String> {
     .await
     .map_err(|e| e.to_string())?
 }
+
+fn base64_encode_bytes(data: &[u8]) -> String {
+    const CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let b0 = chunk[0] as usize;
+        let b1 = if chunk.len() > 1 { chunk[1] as usize } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as usize } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(CHARS[(n >> 18) & 0x3f] as char);
+        out.push(CHARS[(n >> 12) & 0x3f] as char);
+        if chunk.len() > 1 {
+            out.push(CHARS[(n >> 6) & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+        if chunk.len() > 2 {
+            out.push(CHARS[n & 0x3f] as char);
+        } else {
+            out.push('=');
+        }
+    }
+    out
+}
+
+#[tauri::command]
+pub async fn get_wallpaper_preview(path: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let trimmed = path.trim();
+        if trimmed.is_empty() {
+            return Ok(None);
+        }
+        let p = PathBuf::from(trimmed);
+        let ext = p
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        let mime = match ext.as_str() {
+            "jpg" | "jpeg" => "image/jpeg",
+            "png" => "image/png",
+            "webp" => "image/webp",
+            "bmp" => "image/bmp",
+            "gif" => "image/gif",
+            _ => return Ok(None),
+        };
+        let meta = match fs::metadata(&p) {
+            Ok(m) if m.is_file() => m,
+            _ => return Ok(None),
+        };
+        // Límite de 10 MB para evitar inflar la memoria / IPC
+        if meta.len() == 0 || meta.len() > 10 * 1024 * 1024 {
+            return Ok(None);
+        }
+        let bytes = fs::read(&p).map_err(|e| format!("No se pudo leer el fondo: {e}"))?;
+        let encoded = base64_encode_bytes(&bytes);
+        Ok(Some(format!("data:{mime};base64,{encoded}")))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn open_taskbar_settings() -> Result<(), String> {
+    Command::new("cmd.exe")
+        .args(["/C", "start", "", "ms-settings:taskbar"])
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir la configuración de Windows: {e}"))?;
+    Ok(())
+}
