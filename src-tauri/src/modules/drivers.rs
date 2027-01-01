@@ -121,7 +121,7 @@ fn run_ps_json(script: &str) -> Result<String, String> {
 #[tauri::command]
 pub async fn list_drivers() -> Result<Vec<DriverItem>, String> {
     tauri::async_runtime::spawn_blocking(|| {
-        let script = "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName } | Select-Object DeviceName, Manufacturer, DeviceClass, DriverVersion, DriverDate, InfName | ConvertTo-Json -Compress";
+        let script = "$ErrorActionPreference = 'Stop'; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; Get-CimInstance Win32_PnPSignedDriver | Where-Object { $_.DeviceName } | Select-Object DeviceName, Manufacturer, DeviceClass, DriverVersion, DriverDate, InfName | ConvertTo-Json -Compress";
         let raw = run_ps_json(script)?;
         if raw.is_empty() {
             return Ok(Vec::new());
@@ -263,6 +263,7 @@ pub fn open_driver_folder(path: String) -> Result<(), String> {
 pub async fn search_driver_updates() -> Result<Vec<DriverUpdateItem>, String> {
     tauri::async_runtime::spawn_blocking(|| {
         let script = r#"
+$ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $session = New-Object -ComObject Microsoft.Update.Session
 $searcher = $session.CreateUpdateSearcher()

@@ -224,7 +224,10 @@ export default function Drivers() {
                 <button
                   type="button"
                   onClick={() =>
-                    invoke("open_driver_folder", { path: exportJob.target })
+                    invoke("open_driver_folder", { path: exportJob.target }).catch(
+                      (err) =>
+                        setError(`No se pudo abrir la carpeta: ${String(err)}`),
+                    )
                   }
                   className="btn btn-ghost text-xs px-2 py-1"
                 >
@@ -461,7 +464,12 @@ export default function Drivers() {
           </div>
         </div>
 
-        {drivers.length === 0 ? (
+        {loadingList && drivers.length === 0 ? (
+          <div className="py-8 text-center text-sm opacity-65 flex items-center justify-center gap-2">
+            <Loader2 size={16} className="animate-spin" />
+            <span>Consultando controladores instalados...</span>
+          </div>
+        ) : drivers.length === 0 ? (
           <div className="py-8 text-center text-sm opacity-65">
             Pulsa <strong>Cargar inventario</strong> para consultar los controladores instalados (0 % CPU en reposo).
           </div>
@@ -479,16 +487,24 @@ export default function Drivers() {
                 </tr>
               </thead>
               <tbody>
-                {filteredDrivers.map((d, idx) => (
-                  <tr key={`${d.inf_name}-${d.device_name}-${idx}`}>
-                    <td className="font-medium">{d.device_name}</td>
-                    <td>{d.device_class}</td>
-                    <td className="opacity-80">{d.manufacturer}</td>
-                    <td className="font-mono">{d.driver_version}</td>
-                    <td>{d.driver_date}</td>
-                    <td className="font-mono opacity-75">{d.inf_name}</td>
+                {filteredDrivers.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 text-center opacity-65">
+                      No se encontraron controladores con el filtro actual.
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  filteredDrivers.map((d, idx) => (
+                    <tr key={`${d.inf_name}-${d.device_name}-${idx}`}>
+                      <td className="font-medium">{d.device_name}</td>
+                      <td>{d.device_class}</td>
+                      <td className="opacity-80">{d.manufacturer}</td>
+                      <td className="font-mono">{d.driver_version}</td>
+                      <td>{d.driver_date}</td>
+                      <td className="font-mono opacity-75">{d.inf_name}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>

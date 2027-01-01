@@ -224,6 +224,7 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.hide_desktop_icons}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("hide_desktop_icons", e.target.checked)
                 }
@@ -235,6 +236,7 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.hide_recycle_bin}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("hide_recycle_bin", e.target.checked)
                 }
@@ -246,6 +248,7 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.hide_user_files}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("hide_user_files", e.target.checked)
                 }
@@ -257,6 +260,7 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.apps_dark_mode}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("apps_dark_mode", e.target.checked)
                 }
@@ -268,6 +272,7 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.system_dark_mode}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("system_dark_mode", e.target.checked)
                 }
@@ -310,6 +315,7 @@ export default function Desktop() {
               <span>Alineación de iconos</span>
               <select
                 value={state.taskbar_centered ? "center" : "left"}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("taskbar_centered", e.target.value === "center")
                 }
@@ -324,6 +330,7 @@ export default function Desktop() {
               <span>Caja de búsqueda</span>
               <select
                 value={state.searchbox_mode}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("searchbox_mode", Number(e.target.value))
                 }
@@ -341,6 +348,7 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.show_task_view}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("show_task_view", e.target.checked)
                 }
@@ -352,6 +360,7 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.show_widgets}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("show_widgets", e.target.checked)
                 }
@@ -363,11 +372,124 @@ export default function Desktop() {
               <input
                 type="checkbox"
                 checked={state.transparency_enabled}
+                disabled={busy}
                 onChange={(e) =>
                   updateSetting("transparency_enabled", e.target.checked)
                 }
               />
             </label>
+
+            <div
+              className="pt-3 border-t space-y-3"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>Ocultar barra automáticamente</span>
+                <input
+                  type="checkbox"
+                  checked={state.taskbar_autohide ?? false}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("taskbar_autohide", e.target.checked)
+                  }
+                />
+              </label>
+
+              <div className="flex items-center justify-between text-sm gap-2">
+                <span>Combinar botones</span>
+                <select
+                  value={state.taskbar_glom_level ?? 0}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("taskbar_glom_level", Number(e.target.value))
+                  }
+                  className="select text-xs max-w-[200px]"
+                >
+                  <option value={0}>Siempre</option>
+                  <option value={1}>Solo si está llena</option>
+                  <option value={2}>Nunca</option>
+                </select>
+              </div>
+
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>Mostrar segundos en el reloj</span>
+                <input
+                  type="checkbox"
+                  checked={state.show_seconds_clock ?? false}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("show_seconds_clock", e.target.checked)
+                  }
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>“Finalizar tarea” en menú contextual</span>
+                <input
+                  type="checkbox"
+                  checked={state.taskbar_end_task ?? false}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("taskbar_end_task", e.target.checked)
+                  }
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>Mostrar barra en todos los monitores</span>
+                <input
+                  type="checkbox"
+                  checked={state.mm_taskbar_enabled ?? true}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("mm_taskbar_enabled", e.target.checked)
+                  }
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>Mostrar insignias en aplicaciones</span>
+                <input
+                  type="checkbox"
+                  checked={state.taskbar_badges ?? true}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("taskbar_badges", e.target.checked)
+                  }
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-sm cursor-pointer">
+                <span>Parpadear iconos con notificaciones</span>
+                <input
+                  type="checkbox"
+                  checked={state.taskbar_flashing ?? true}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateSetting("taskbar_flashing", e.target.checked)
+                  }
+                />
+              </label>
+
+              <div className="space-y-1">
+                <label className="flex items-center justify-between text-sm cursor-pointer">
+                  <span>Color de acento de Windows en la barra</span>
+                  <input
+                    type="checkbox"
+                    checked={state.taskbar_color_prevalence ?? false}
+                    disabled={busy}
+                    onChange={(e) =>
+                      updateSetting("taskbar_color_prevalence", e.target.checked)
+                    }
+                  />
+                </label>
+                {!state.system_dark_mode && (
+                  <p className="text-xs opacity-65">
+                    Requiere activar “Modo oscuro en barra y sistema” para que Windows muestre el color de acento.
+                  </p>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}

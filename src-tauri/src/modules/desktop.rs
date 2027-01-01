@@ -1,17 +1,20 @@
 use crate::state::config_dir;
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::Shell::{SHChangeNotify, SHCNE_ASSOCCHANGED, SHCNF_IDLIST};
+use windows::Win32::UI::Shell::{
+    SHAppBarMessage, SHChangeNotify, ABM_GETSTATE, ABM_SETSTATE, ABS_ALWAYSONTOP, ABS_AUTOHIDE,
+    APPBARDATA, SHCNE_ASSOCCHANGED, SHCNF_IDLIST,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, IsWindowVisible, SendMessageTimeoutW, SendMessageW,
-    SystemParametersInfoW, HWND_BROADCAST, SMTO_ABORTIFHUNG, SPIF_SENDCHANGE,
-    SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, WM_COMMAND,
-    WM_SETTINGCHANGE,
+    FindWindowExW, FindWindowW, IsWindowVisible, SendMessageTimeoutW, SystemParametersInfoW,
+    HWND_BROADCAST, SMTO_ABORTIFHUNG, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_GETDESKWALLPAPER,
+    SPI_SETDESKWALLPAPER, WM_COMMAND, WM_SETTINGCHANGE,
 };
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 use winreg::RegKey;
@@ -19,6 +22,8 @@ use winreg::RegKey;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 const ADV_PATH: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
+const TASKBAR_DEV_PATH: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced\TaskbarDeveloperSettings";
 const DESKTOP_ICONS_PATH: &str =
     r"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
 const PERSONALIZE_PATH: &str =
@@ -44,6 +49,14 @@ pub struct DesktopState {
     pub show_widgets: bool,
     pub transparency_enabled: bool,
     pub wallpaper_path: String,
+    pub taskbar_autohide: bool,
+    pub taskbar_glom_level: u32, // 0=siempre, 1=si está llena, 2=nunca
+    pub show_seconds_clock: bool,
+    pub taskbar_end_task: bool,
+    pub mm_taskbar_enabled: bool,
+    pub taskbar_badges: bool,
+    pub taskbar_flashing: bool,
+    pub taskbar_color_prevalence: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -60,18 +73,25 @@ struct DesktopBackup {
     taskbar_da: u32,
     visual_fx_setting: Option<u32>,
     wallpaper_path: String,
+    #[serde(default)]
+    taskbar_autohide: Option<bool>,
+    #[serde(default)]
+    extra_reg: HashMap<String, Option<u32>>,
 }
 
 fn backup_path() -> PathBuf {
     config_dir().join("desktop_backup.json")
 }
 
-fn read_hkcu_u32(subkey: &str, name: &str, default: u32) -> u32 {
+fn read_hkcu_u32_opt(subkey: &str, name: &str) -> Option<u32> {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
     hkcu.open_subkey_with_flags(subkey, KEY_READ)
         .ok()
         .and_then(|k| k.get_value::<u32, _>(name).ok())
-        .unwrap_or(default)
+}
+
+fn read_hkcu_u32(subkey: &str, name: &str, default: u32) -> u32 {
+    read_hkcu_u32_opt(subkey, name).unwrap_or(default)
 }
 
 fn write_hkcu_u32(subkey: &str, name: &str, val: u32) -> Result<(), String> {
@@ -81,6 +101,54 @@ fn write_hkcu_u32(subkey: &str, name: &str, val: u32) -> Result<(), String> {
         .map_err(|e| format!("No se pudo abrir {subkey}: {e}"))?;
     key.set_value(name, &val)
         .map_err(|e| format!("No se pudo escribir {name}: {e}"))
+}
+
+fn delete_hkcu_value(subkey: &str, name: &str) {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    if let Ok(key) = hkcu.open_subkey_with_flags(subkey, KEY_WRITE) {
+        let _ = key.delete_value(name);
+    }
+}
+
+fn get_taskbar_autohide() -> bool {
+    let tray_cls: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+    let tray_hwnd = unsafe {
+        FindWindowW(PCWSTR(tray_cls.as_ptr()), PCWSTR::null()).unwrap_or_default()
+    };
+    if tray_hwnd.is_invalid() {
+        return false;
+    }
+    let mut abd = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        hWnd: tray_hwnd,
+        ..Default::default()
+    };
+    let state = unsafe { SHAppBarMessage(ABM_GETSTATE, &mut abd) };
+    (state as u32 & ABS_AUTOHIDE) != 0
+}
+
+fn set_taskbar_autohide(enable: bool) -> Result<(), String> {
+    let tray_cls: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+    let tray_hwnd = unsafe {
+        FindWindowW(PCWSTR(tray_cls.as_ptr()), PCWSTR::null()).unwrap_or_default()
+    };
+    if tray_hwnd.is_invalid() {
+        return Err("No se encontró la barra de tareas de Windows (Shell_TrayWnd).".into());
+    }
+    let mut abd = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        hWnd: tray_hwnd,
+        lParam: LPARAM(if enable {
+            (ABS_AUTOHIDE | ABS_ALWAYSONTOP) as isize
+        } else {
+            ABS_ALWAYSONTOP as isize
+        }),
+        ..Default::default()
+    };
+    unsafe {
+        SHAppBarMessage(ABM_SETSTATE, &mut abd);
+    }
+    Ok(())
 }
 
 fn get_current_wallpaper() -> String {
@@ -183,7 +251,15 @@ fn sync_desktop_icons_visibility(hide: bool) {
             let should_be_visible = !hide;
             if currently_visible != should_be_visible {
                 // 0x7402 = comando interno de SHELLDLL_DefView para mostrar/ocultar iconos del escritorio
-                let _ = SendMessageW(defview, WM_COMMAND, WPARAM(0x7402), LPARAM(0));
+                let _ = SendMessageTimeoutW(
+                    defview,
+                    WM_COMMAND,
+                    WPARAM(0x7402),
+                    LPARAM(0),
+                    SMTO_ABORTIFHUNG,
+                    500,
+                    None,
+                );
             }
         }
     }
@@ -193,7 +269,15 @@ fn refresh_desktop_view() {
     unsafe {
         if let Some((defview, _)) = get_desktop_listview() {
             // 0x7103 = FCIDM_SHVIEW_REFRESH
-            let _ = SendMessageW(defview, WM_COMMAND, WPARAM(0x7103), LPARAM(0));
+            let _ = SendMessageTimeoutW(
+                defview,
+                WM_COMMAND,
+                WPARAM(0x7103),
+                LPARAM(0),
+                SMTO_ABORTIFHUNG,
+                500,
+                None,
+            );
         }
     }
 }
@@ -203,6 +287,7 @@ fn notify_shell_changed() {
         SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None);
         let env_w: Vec<u16> = "Environment\0".encode_utf16().collect();
         let imm_w: Vec<u16> = "ImmersiveColorSet\0".encode_utf16().collect();
+        let tray_w: Vec<u16> = "TraySettings\0".encode_utf16().collect();
         let mut res = 0usize;
         let _ = SendMessageTimeoutW(
             HWND_BROADCAST,
@@ -218,6 +303,15 @@ fn notify_shell_changed() {
             WM_SETTINGCHANGE,
             WPARAM(0),
             LPARAM(imm_w.as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            250,
+            Some(&mut res),
+        );
+        let _ = SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(tray_w.as_ptr() as isize),
             SMTO_ABORTIFHUNG,
             250,
             Some(&mut res),
@@ -245,7 +339,21 @@ fn capture_current_backup() -> DesktopBackup {
         taskbar_da: read_hkcu_u32(ADV_PATH, "TaskbarDa", 1),
         visual_fx_setting,
         wallpaper_path: get_current_wallpaper(),
+        taskbar_autohide: None,
+        extra_reg: HashMap::new(),
     }
+}
+
+fn load_backup() -> Result<DesktopBackup, String> {
+    let p = backup_path();
+    let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
+    serde_json::from_str::<DesktopBackup>(&raw).map_err(|e| e.to_string())
+}
+
+fn save_backup(b: &DesktopBackup) -> Result<(), String> {
+    fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
+    let json = serde_json::to_string_pretty(b).map_err(|e| e.to_string())?;
+    fs::write(backup_path(), json).map_err(|e| e.to_string())
 }
 
 fn ensure_backup_exists() -> Result<(), String> {
@@ -253,10 +361,27 @@ fn ensure_backup_exists() -> Result<(), String> {
     if p.exists() {
         return Ok(());
     }
-    fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
     let snap = capture_current_backup();
-    let json = serde_json::to_string_pretty(&snap).map_err(|e| e.to_string())?;
-    fs::write(p, json).map_err(|e| e.to_string())
+    save_backup(&snap)
+}
+
+fn record_extra_reg_if_missing(backup_key: &str, subkey: &str, name: &str) -> Result<(), String> {
+    let mut b = load_backup()?;
+    if !b.extra_reg.contains_key(backup_key) {
+        let original = read_hkcu_u32_opt(subkey, name);
+        b.extra_reg.insert(backup_key.to_string(), original);
+        save_backup(&b)?;
+    }
+    Ok(())
+}
+
+fn record_autohide_if_missing() -> Result<(), String> {
+    let mut b = load_backup()?;
+    if b.taskbar_autohide.is_none() {
+        b.taskbar_autohide = Some(get_taskbar_autohide());
+        save_backup(&b)?;
+    }
+    Ok(())
 }
 
 fn read_state_internal() -> DesktopState {
@@ -273,152 +398,256 @@ fn read_state_internal() -> DesktopState {
         show_widgets: read_hkcu_u32(ADV_PATH, "TaskbarDa", 1) == 1,
         transparency_enabled: read_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 1) == 1,
         wallpaper_path: get_current_wallpaper(),
+        taskbar_autohide: get_taskbar_autohide(),
+        taskbar_glom_level: read_hkcu_u32(ADV_PATH, "TaskbarGlomLevel", 0).min(2),
+        show_seconds_clock: read_hkcu_u32(ADV_PATH, "ShowSecondsInSystemClock", 0) == 1,
+        taskbar_end_task: read_hkcu_u32(TASKBAR_DEV_PATH, "TaskbarEndTask", 0) == 1,
+        mm_taskbar_enabled: read_hkcu_u32(ADV_PATH, "MMTaskbarEnabled", 1) == 1,
+        taskbar_badges: read_hkcu_u32(ADV_PATH, "TaskbarBadges", 1) == 1,
+        taskbar_flashing: read_hkcu_u32(ADV_PATH, "TaskbarFlashing", 1) == 1,
+        taskbar_color_prevalence: read_hkcu_u32(PERSONALIZE_PATH, "ColorPrevalence", 0) == 1,
     }
 }
 
 #[tauri::command]
-pub fn get_desktop_state() -> Result<DesktopState, String> {
-    Ok(read_state_internal())
+pub async fn get_desktop_state() -> Result<DesktopState, String> {
+    tauri::async_runtime::spawn_blocking(read_state_internal)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 #[tauri::command]
-pub fn apply_desktop_setting(key: String, value: serde_json::Value) -> Result<DesktopState, String> {
-    ensure_backup_exists()?;
+pub async fn apply_desktop_setting(
+    key: String,
+    value: serde_json::Value,
+) -> Result<DesktopState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure_backup_exists()?;
 
-    match key.as_str() {
-        "hide_desktop_icons" => {
-            let hide = value.as_bool().unwrap_or(false);
-            let v = if hide { 1 } else { 0 };
-            write_hkcu_u32(ADV_PATH, "HideIcons", v)?;
-            sync_desktop_icons_visibility(hide);
+        match key.as_str() {
+            "hide_desktop_icons" => {
+                let hide = value.as_bool().unwrap_or(false);
+                let v = if hide { 1 } else { 0 };
+                write_hkcu_u32(ADV_PATH, "HideIcons", v)?;
+                sync_desktop_icons_visibility(hide);
+            }
+            "hide_recycle_bin" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_RECYCLE_BIN, v)?;
+                refresh_desktop_view();
+            }
+            "hide_user_files" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, v)?;
+                refresh_desktop_view();
+            }
+            "apps_dark_mode" => {
+                let light = if value.as_bool().unwrap_or(true) { 0 } else { 1 };
+                write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", light)?;
+            }
+            "system_dark_mode" => {
+                let light = if value.as_bool().unwrap_or(true) { 0 } else { 1 };
+                write_hkcu_u32(PERSONALIZE_PATH, "SystemUsesLightTheme", light)?;
+            }
+            "taskbar_centered" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                write_hkcu_u32(ADV_PATH, "TaskbarAl", v)?;
+            }
+            "searchbox_mode" => {
+                let mode = value.as_u64().unwrap_or(1).min(3) as u32;
+                write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", mode)?;
+            }
+            "show_task_view" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", v)?;
+            }
+            "show_widgets" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                // En algunas compilaciones de Win11 TaskbarDa puede estar bloqueado por políticas; manejar con gracia
+                if let Err(e) = write_hkcu_u32(ADV_PATH, "TaskbarDa", v) {
+                    return Err(format!("Windows 11 restringió el cambio de Widgets ({e})"));
+                }
+            }
+            "transparency_enabled" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", v)?;
+            }
+            "wallpaper_path" => {
+                let path = value.as_str().unwrap_or("");
+                set_wallpaper_internal(path)?;
+            }
+            "taskbar_autohide" => {
+                let enable = value.as_bool().unwrap_or(false);
+                record_autohide_if_missing()?;
+                set_taskbar_autohide(enable)?;
+            }
+            "taskbar_glom_level" => {
+                let level = value.as_u64().unwrap_or(0).min(2) as u32;
+                record_extra_reg_if_missing("taskbar_glom_level", ADV_PATH, "TaskbarGlomLevel")?;
+                write_hkcu_u32(ADV_PATH, "TaskbarGlomLevel", level)?;
+            }
+            "show_seconds_clock" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                record_extra_reg_if_missing(
+                    "show_seconds_clock",
+                    ADV_PATH,
+                    "ShowSecondsInSystemClock",
+                )?;
+                write_hkcu_u32(ADV_PATH, "ShowSecondsInSystemClock", v)?;
+            }
+            "taskbar_end_task" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                record_extra_reg_if_missing(
+                    "taskbar_end_task",
+                    TASKBAR_DEV_PATH,
+                    "TaskbarEndTask",
+                )?;
+                write_hkcu_u32(TASKBAR_DEV_PATH, "TaskbarEndTask", v)?;
+            }
+            "mm_taskbar_enabled" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                record_extra_reg_if_missing("mm_taskbar_enabled", ADV_PATH, "MMTaskbarEnabled")?;
+                write_hkcu_u32(ADV_PATH, "MMTaskbarEnabled", v)?;
+            }
+            "taskbar_badges" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                record_extra_reg_if_missing("taskbar_badges", ADV_PATH, "TaskbarBadges")?;
+                write_hkcu_u32(ADV_PATH, "TaskbarBadges", v)?;
+            }
+            "taskbar_flashing" => {
+                let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
+                record_extra_reg_if_missing("taskbar_flashing", ADV_PATH, "TaskbarFlashing")?;
+                write_hkcu_u32(ADV_PATH, "TaskbarFlashing", v)?;
+            }
+            "taskbar_color_prevalence" => {
+                let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
+                record_extra_reg_if_missing(
+                    "taskbar_color_prevalence",
+                    PERSONALIZE_PATH,
+                    "ColorPrevalence",
+                )?;
+                write_hkcu_u32(PERSONALIZE_PATH, "ColorPrevalence", v)?;
+            }
+            _ => return Err("Ajuste de escritorio no reconocido".into()),
         }
-        "hide_recycle_bin" => {
-            let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
-            write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_RECYCLE_BIN, v)?;
-            refresh_desktop_view();
+
+        notify_shell_changed();
+        Ok(read_state_internal())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn apply_desktop_preset(preset: String) -> Result<DesktopState, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure_backup_exists()?;
+
+        match preset.as_str() {
+            "minimal" => {
+                write_hkcu_u32(ADV_PATH, "HideIcons", 1)?;
+                sync_desktop_icons_visibility(true);
+                write_hkcu_u32(ADV_PATH, "TaskbarAl", 1)?;
+                write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 1)?;
+                write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
+                let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", 0);
+                write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", 0)?;
+                write_hkcu_u32(PERSONALIZE_PATH, "SystemUsesLightTheme", 0)?;
+                write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 1)?;
+            }
+            "ultralight" => {
+                write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 0)?;
+                write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
+                let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", 0);
+                write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 0)?;
+                let _ = write_hkcu_u32(VISUAL_FX_PATH, "VisualFXSetting", 2);
+            }
+            _ => return Err("Preset de escritorio desconocido".into()),
         }
-        "hide_user_files" => {
-            let v = if value.as_bool().unwrap_or(false) { 1 } else { 0 };
-            write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, v)?;
-            refresh_desktop_view();
+
+        notify_shell_changed();
+        Ok(read_state_internal())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn restore_desktop_backup() -> Result<DesktopState, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let p = backup_path();
+        if !p.exists() {
+            return Err("Aún no existe un respaldo original de Windows.".into());
         }
-        "apps_dark_mode" => {
-            let light = if value.as_bool().unwrap_or(true) { 0 } else { 1 };
-            write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", light)?;
+        let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
+        let b: DesktopBackup = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
+
+        write_hkcu_u32(ADV_PATH, "HideIcons", b.hide_icons)?;
+        sync_desktop_icons_visibility(b.hide_icons == 1);
+        write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_RECYCLE_BIN, b.hide_recycle_bin)?;
+        write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, b.hide_user_files)?;
+        refresh_desktop_view();
+        write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", b.apps_use_light_theme)?;
+        write_hkcu_u32(
+            PERSONALIZE_PATH,
+            "SystemUsesLightTheme",
+            b.system_uses_light_theme,
+        )?;
+        write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", b.enable_transparency)?;
+        write_hkcu_u32(ADV_PATH, "TaskbarAl", b.taskbar_al)?;
+        write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", b.searchbox_taskbar_mode)?;
+        write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", b.show_task_view_button)?;
+        let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", b.taskbar_da);
+        if let Some(vfx) = b.visual_fx_setting {
+            let _ = write_hkcu_u32(VISUAL_FX_PATH, "VisualFXSetting", vfx);
         }
-        "system_dark_mode" => {
-            let light = if value.as_bool().unwrap_or(true) { 0 } else { 1 };
-            write_hkcu_u32(PERSONALIZE_PATH, "SystemUsesLightTheme", light)?;
+        if !b.wallpaper_path.is_empty() && std::path::Path::new(&b.wallpaper_path).exists() {
+            let _ = set_wallpaper_internal(&b.wallpaper_path);
         }
-        "taskbar_centered" => {
-            let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
-            write_hkcu_u32(ADV_PATH, "TaskbarAl", v)?;
+        if let Some(autohide) = b.taskbar_autohide {
+            let _ = set_taskbar_autohide(autohide);
         }
-        "searchbox_mode" => {
-            let mode = value.as_u64().unwrap_or(1).min(3) as u32;
-            write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", mode)?;
-        }
-        "show_task_view" => {
-            let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
-            write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", v)?;
-        }
-        "show_widgets" => {
-            let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
-            // En algunas compilaciones de Win11 TaskbarDa puede estar bloqueado por políticas; manejar con gracia
-            if let Err(e) = write_hkcu_u32(ADV_PATH, "TaskbarDa", v) {
-                return Err(format!("Windows 11 restringió el cambio de Widgets ({e})"));
+
+        let extra_targets: [(&str, &str, &str); 7] = [
+            ("taskbar_glom_level", ADV_PATH, "TaskbarGlomLevel"),
+            ("show_seconds_clock", ADV_PATH, "ShowSecondsInSystemClock"),
+            ("taskbar_end_task", TASKBAR_DEV_PATH, "TaskbarEndTask"),
+            ("mm_taskbar_enabled", ADV_PATH, "MMTaskbarEnabled"),
+            ("taskbar_badges", ADV_PATH, "TaskbarBadges"),
+            ("taskbar_flashing", ADV_PATH, "TaskbarFlashing"),
+            ("taskbar_color_prevalence", PERSONALIZE_PATH, "ColorPrevalence"),
+        ];
+        for (backup_key, subkey, name) in extra_targets {
+            if let Some(orig) = b.extra_reg.get(backup_key) {
+                match orig {
+                    Some(val) => {
+                        let _ = write_hkcu_u32(subkey, name, *val);
+                    }
+                    None => delete_hkcu_value(subkey, name),
+                }
             }
         }
-        "transparency_enabled" => {
-            let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
-            write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", v)?;
-        }
-        "wallpaper_path" => {
-            let path = value.as_str().unwrap_or("");
-            set_wallpaper_internal(path)?;
-        }
-        _ => return Err("Ajuste de escritorio no reconocido".into()),
-    }
 
-    notify_shell_changed();
-    Ok(read_state_internal())
+        notify_shell_changed();
+        Ok(read_state_internal())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub fn apply_desktop_preset(preset: String) -> Result<DesktopState, String> {
-    ensure_backup_exists()?;
-
-    match preset.as_str() {
-        "minimal" => {
-            write_hkcu_u32(ADV_PATH, "HideIcons", 1)?;
-            sync_desktop_icons_visibility(true);
-            write_hkcu_u32(ADV_PATH, "TaskbarAl", 1)?;
-            write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 1)?;
-            write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
-            let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", 0);
-            write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", 0)?;
-            write_hkcu_u32(PERSONALIZE_PATH, "SystemUsesLightTheme", 0)?;
-            write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 1)?;
-        }
-        "ultralight" => {
-            write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", 0)?;
-            write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", 0)?;
-            let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", 0);
-            write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", 0)?;
-            let _ = write_hkcu_u32(VISUAL_FX_PATH, "VisualFXSetting", 2);
-        }
-        _ => return Err("Preset de escritorio desconocido".into()),
-    }
-
-    notify_shell_changed();
-    Ok(read_state_internal())
-}
-
-#[tauri::command]
-pub fn restore_desktop_backup() -> Result<DesktopState, String> {
-    let p = backup_path();
-    if !p.exists() {
-        return Err("Aún no existe un respaldo original de Windows.".into());
-    }
-    let raw = fs::read_to_string(&p).map_err(|e| e.to_string())?;
-    let b: DesktopBackup = serde_json::from_str(&raw).map_err(|e| e.to_string())?;
-
-    write_hkcu_u32(ADV_PATH, "HideIcons", b.hide_icons)?;
-    sync_desktop_icons_visibility(b.hide_icons == 1);
-    write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_RECYCLE_BIN, b.hide_recycle_bin)?;
-    write_hkcu_u32(DESKTOP_ICONS_PATH, CLSID_USER_FILES, b.hide_user_files)?;
-    refresh_desktop_view();
-    write_hkcu_u32(PERSONALIZE_PATH, "AppsUseLightTheme", b.apps_use_light_theme)?;
-    write_hkcu_u32(
-        PERSONALIZE_PATH,
-        "SystemUsesLightTheme",
-        b.system_uses_light_theme,
-    )?;
-    write_hkcu_u32(PERSONALIZE_PATH, "EnableTransparency", b.enable_transparency)?;
-    write_hkcu_u32(ADV_PATH, "TaskbarAl", b.taskbar_al)?;
-    write_hkcu_u32(SEARCH_PATH, "SearchboxTaskbarMode", b.searchbox_taskbar_mode)?;
-    write_hkcu_u32(ADV_PATH, "ShowTaskViewButton", b.show_task_view_button)?;
-    let _ = write_hkcu_u32(ADV_PATH, "TaskbarDa", b.taskbar_da);
-    if let Some(vfx) = b.visual_fx_setting {
-        let _ = write_hkcu_u32(VISUAL_FX_PATH, "VisualFXSetting", vfx);
-    }
-    if !b.wallpaper_path.is_empty() && std::path::Path::new(&b.wallpaper_path).exists() {
-        let _ = set_wallpaper_internal(&b.wallpaper_path);
-    }
-
-    notify_shell_changed();
-    Ok(read_state_internal())
-}
-
-#[tauri::command]
-pub fn restart_explorer_shell() -> Result<(), String> {
-    let _ = Command::new("taskkill.exe")
-        .args(["/IM", "explorer.exe", "/F"])
-        .creation_flags(CREATE_NO_WINDOW)
-        .status();
-    Command::new("explorer.exe")
-        .creation_flags(CREATE_NO_WINDOW)
-        .spawn()
-        .map_err(|e| format!("No se pudo reiniciar Explorer: {e}"))?;
-    Ok(())
+pub async fn restart_explorer_shell() -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let _ = Command::new("taskkill.exe")
+            .args(["/IM", "explorer.exe", "/F"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status();
+        Command::new("explorer.exe")
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .map_err(|e| format!("No se pudo reiniciar Explorer: {e}"))?;
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

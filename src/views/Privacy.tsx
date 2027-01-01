@@ -250,13 +250,26 @@ export default function Privacy() {
       {/* Mensaje de estado */}
       {feedback && (
         <div
-          className={`rounded-xl px-4 py-3 text-sm flex items-start gap-2.5 border ${
+          className="rounded-xl px-4 py-3 text-sm flex items-start gap-2.5 border"
+          style={
             feedback.type === "success"
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
+              ? {
+                  backgroundColor: "var(--accent-emerald-soft)",
+                  borderColor: "var(--accent-emerald)",
+                  color: "var(--accent-emerald)",
+                }
               : feedback.type === "error"
-                ? "bg-red-500/10 border-red-500/30 text-red-400"
-                : "bg-sky-500/10 border-sky-500/30 text-sky-400"
-          }`}
+                ? {
+                    backgroundColor: "var(--accent-red-soft)",
+                    borderColor: "var(--accent-red)",
+                    color: "var(--accent-red)",
+                  }
+                : {
+                    backgroundColor: "var(--accent-blue-soft)",
+                    borderColor: "var(--accent-blue)",
+                    color: "var(--accent-blue)",
+                  }
+          }
         >
           {feedback.type === "success" ? (
             <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
@@ -274,6 +287,29 @@ export default function Privacy() {
           style={{ color: "var(--text-secondary, #a1a1aa)" }}
         >
           Analizando registro y servicios de Windows...
+        </div>
+      ) : !summary ? (
+        <div
+          className="rounded-2xl border p-8 text-center space-y-3"
+          style={{
+            backgroundColor: "var(--bg-card, rgba(255,255,255,0.03))",
+            borderColor: "var(--border-color, rgba(255,255,255,0.08))",
+          }}
+        >
+          <p
+            className="text-sm"
+            style={{ color: "var(--text-secondary, #a1a1aa)" }}
+          >
+            No se pudo cargar el estado de privacidad.
+          </p>
+          <button
+            type="button"
+            onClick={loadStatus}
+            className="btn btn-secondary btn-sm"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reintentar
+          </button>
         </div>
       ) : (
         <div className="space-y-5">
@@ -312,12 +348,7 @@ export default function Privacy() {
                   </span>
                 </div>
 
-                <div
-                  className="divide-y"
-                  style={{
-                    borderColor: "var(--border-color, rgba(255,255,255,0.06))",
-                  }}
-                >
+                <div className="divide-y divide-[var(--border-color)]">
                   {items.map((item) => {
                     const isBusy = busyId === item.id;
                     return (

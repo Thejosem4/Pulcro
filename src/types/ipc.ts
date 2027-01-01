@@ -276,6 +276,14 @@ export interface DesktopState {
   show_widgets: boolean;
   transparency_enabled: boolean;
   wallpaper_path: string;
+  taskbar_autohide?: boolean;
+  taskbar_glom_level?: number;
+  show_seconds_clock?: boolean;
+  taskbar_end_task?: boolean;
+  mm_taskbar_enabled?: boolean;
+  taskbar_badges?: boolean;
+  taskbar_flashing?: boolean;
+  taskbar_color_prevalence?: boolean;
 }
 
 // --- Fase 4: Gestor Persistente de Tareas en Segundo Plano ---

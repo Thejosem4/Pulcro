@@ -21,19 +21,19 @@ const IMPACT_META: Record<
 > = {
   alto: {
     label: "Alto",
-    className: "bg-red-500/15 text-red-400 border-red-500/25",
+    className: "badge badge-red",
   },
   medio: {
     label: "Medio",
-    className: "bg-amber-500/15 text-amber-400 border-amber-500/25",
+    className: "badge badge-amber",
   },
   bajo: {
     label: "Bajo",
-    className: "bg-emerald-500/15 text-emerald-400 border-emerald-500/25",
+    className: "badge badge-emerald",
   },
   desconocido: {
     label: "Desconocido",
-    className: "bg-zinc-500/15 text-zinc-400 border-zinc-500/25",
+    className: "badge",
   },
 };
 
@@ -174,19 +174,19 @@ export default function Startup() {
             <button
               key={mode}
               onClick={() => setFilterEnabled(mode)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                filterEnabled === mode
-                  ? "bg-sky-500/15 border-sky-500/40 text-sky-400"
-                  : ""
-              }`}
+              className="px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer"
               style={
-                filterEnabled !== mode
+                filterEnabled === mode
                   ? {
+                      backgroundColor: "var(--bg-active)",
+                      borderColor: "var(--border-accent)",
+                      color: "var(--accent-blue)",
+                    }
+                  : {
                       backgroundColor: "var(--bg-card, rgba(255,255,255,0.03))",
                       borderColor: "var(--border-color, rgba(255,255,255,0.08))",
                       color: "var(--text-secondary, #a1a1aa)",
                     }
-                  : undefined
               }
             >
               {mode === "all"
@@ -202,11 +202,20 @@ export default function Startup() {
       {/* Feedback */}
       {feedback && (
         <div
-          className={`rounded-xl px-4 py-3 text-sm flex items-start gap-2.5 border ${
+          className="rounded-xl px-4 py-3 text-sm flex items-start gap-2.5 border"
+          style={
             feedback.type === "success"
-              ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-400"
-              : "bg-red-500/10 border-red-500/30 text-red-400"
-          }`}
+              ? {
+                  backgroundColor: "var(--accent-emerald-soft)",
+                  borderColor: "var(--accent-emerald)",
+                  color: "var(--accent-emerald)",
+                }
+              : {
+                  backgroundColor: "var(--accent-red-soft)",
+                  borderColor: "var(--accent-red)",
+                  color: "var(--accent-red)",
+                }
+          }
         >
           {feedback.type === "success" ? (
             <CheckCircle2 className="w-4 h-4 mt-0.5 shrink-0" />
@@ -242,12 +251,7 @@ export default function Startup() {
                 <th className="py-3 px-4 font-semibold text-right">Estado</th>
               </tr>
             </thead>
-            <tbody
-              className="divide-y text-sm"
-              style={{
-                borderColor: "var(--border-color, rgba(255,255,255,0.06))",
-              }}
-            >
+            <tbody className="divide-y divide-[var(--border-color)] text-sm">
               {loading ? (
                 <tr>
                   <td
@@ -275,7 +279,7 @@ export default function Startup() {
                   return (
                     <tr
                       key={item.id}
-                      className="transition-colors hover:bg-white/[0.02]"
+                      className="transition-colors hover:bg-[var(--bg-hover)]"
                     >
                       <td className="py-3.5 px-4 align-top">
                         <div
@@ -308,11 +312,7 @@ export default function Startup() {
                         {item.publisher}
                       </td>
                       <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${meta.className}`}
-                        >
-                          {meta.label}
-                        </span>
+                        <span className={meta.className}>{meta.label}</span>
                       </td>
                       <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
                         <button
