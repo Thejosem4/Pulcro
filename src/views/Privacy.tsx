@@ -392,24 +392,26 @@ export default function Privacy() {
       }
       await refreshDriftAndImpact();
 
+      const localizedTitle = isEn && item.title_en ? item.title_en : item.title;
       setFeedback({
         type: "success",
         text: actual
           ? tr(
-              `Protección activada: ${item.title}`,
-              `Protection enabled: ${item.title}`,
+              `Protección activada: ${localizedTitle}`,
+              `Protection enabled: ${localizedTitle}`,
             )
           : tr(
-              `Configuración restaurada: ${item.title}`,
-              `Setting restored: ${item.title}`,
+              `Configuración restaurada: ${localizedTitle}`,
+              `Setting restored: ${localizedTitle}`,
             ),
       });
     } catch (err) {
+      const localizedTitle = isEn && item.title_en ? item.title_en : item.title;
       setFeedback({
         type: "error",
         text: tr(
-          `No se pudo cambiar "${item.title}": ${String(err)}`,
-          `Could not change "${item.title}": ${String(err)}`,
+          `No se pudo cambiar "${localizedTitle}": ${String(err)}`,
+          `Could not change "${localizedTitle}": ${String(err)}`,
         ),
       });
     } finally {
@@ -710,8 +712,11 @@ export default function Privacy() {
       if (needle) {
         const haystack = [
           item.title,
+          item.title_en ?? "",
           item.description,
+          item.description_en ?? "",
           item.group,
+          item.group_en ?? "",
           item.preview.target,
           item.preview.value_name ?? "",
         ]
@@ -727,12 +732,13 @@ export default function Privacy() {
   const grouped = useMemo(() => {
     const map = new Map<string, PrivacyItem[]>();
     for (const item of filteredItems) {
-      const list = map.get(item.group) ?? [];
+      const groupName = isEn && item.group_en ? item.group_en : item.group;
+      const list = map.get(groupName) ?? [];
       list.push(item);
-      map.set(item.group, list);
+      map.set(groupName, list);
     }
     return map;
-  }, [filteredItems]);
+  }, [filteredItems, isEn]);
 
   const filterCounts = useMemo(() => {
     const items = summary?.items ?? [];
@@ -1104,10 +1110,10 @@ export default function Privacy() {
                   }}
                   title={tr(
                     `${item.group} · Aplicado: ${formatTimestamp(item.applied_at, locale)}`,
-                    `${item.group} · Applied: ${formatTimestamp(item.applied_at, locale)}`,
+                    `${item.group_en || item.group} · Applied: ${formatTimestamp(item.applied_at, locale)}`,
                   )}
                 >
-                  <span>{item.title}</span>
+                  <span>{isEn && item.title_en ? item.title_en : item.title}</span>
                   <span className={getRiskBadgeClass(item.risk)}>
                     {riskShort(item.risk)}
                   </span>
@@ -1433,7 +1439,7 @@ export default function Privacy() {
             >
               {feedback.failures.map((f) => (
                 <li key={f.id} className="selectable">
-                  <strong>{f.title}:</strong> {f.error}
+                  <strong>{isEn && f.title_en ? f.title_en : f.title}:</strong> {f.error}
                 </li>
               ))}
             </ul>
@@ -1635,7 +1641,7 @@ export default function Privacy() {
                                 className="text-sm font-medium"
                                 style={{ color: "var(--text-primary)" }}
                               >
-                                {item.title}
+                                {isEn && item.title_en ? item.title_en : item.title}
                               </span>
                               {item.recommended && (
                                 <span className="badge badge-emerald">
@@ -1682,7 +1688,9 @@ export default function Privacy() {
                               className="text-xs leading-relaxed"
                               style={{ color: "var(--text-secondary)" }}
                             >
-                              {item.description}
+                              {isEn && item.description_en
+                                ? item.description_en
+                                : item.description}
                               {!item.supported ? ` (${buildNote})` : ""}
                             </p>
 
@@ -1705,7 +1713,9 @@ export default function Privacy() {
                             type="button"
                             role="switch"
                             aria-checked={item.enabled}
-                            aria-label={item.title}
+                            aria-label={
+                              isEn && item.title_en ? item.title_en : item.title
+                            }
                             disabled={isRowBusy || !item.supported}
                             onClick={() => handleToggle(item)}
                             title={

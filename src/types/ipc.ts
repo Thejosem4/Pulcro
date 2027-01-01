@@ -160,8 +160,11 @@ export interface PrivacyChangePreview {
 export interface PrivacyItem {
   id: string;
   group: string;
+  group_en?: string;
   title: string;
+  title_en?: string;
   description: string;
+  description_en?: string;
   recommended: boolean;
   enabled: boolean; // true = protección activa (privacidad mejorada)
   target_type: "registry" | "service";
@@ -187,6 +190,7 @@ export interface PrivacySummary {
 export interface PrivacyFailure {
   id: string;
   title: string;
+  title_en?: string;
   error: string;
 }
 
@@ -200,7 +204,9 @@ export interface PrivacyApplyResult {
 export interface PrivacyDriftItem {
   id: string;
   group: string;
+  group_en?: string;
   title: string;
+  title_en?: string;
   risk: PrivacyRisk;
   applied_at: number;
 }

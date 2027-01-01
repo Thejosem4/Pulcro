@@ -23,8 +23,14 @@ static CATALOG: Lazy<Result<Vec<CatalogEntry>, String>> = Lazy::new(|| {
 struct CatalogEntry {
     id: String,
     group: String,
+    #[serde(default)]
+    group_en: Option<String>,
     title: String,
+    #[serde(default)]
+    title_en: Option<String>,
     description: String,
+    #[serde(default)]
+    description_en: Option<String>,
     recommended: bool,
     risk: String,
     #[serde(default)]
@@ -64,8 +70,14 @@ pub struct PrivacyChangePreview {
 pub struct PrivacyItem {
     pub id: String,
     pub group: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_en: Option<String>,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_en: Option<String>,
     pub description: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description_en: Option<String>,
     pub recommended: bool,
     pub enabled: bool,
     pub target_type: String,
@@ -95,6 +107,8 @@ pub struct PrivacySummary {
 pub struct PrivacyFailure {
     pub id: String,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_en: Option<String>,
     pub error: String,
 }
 
@@ -110,7 +124,11 @@ pub struct PrivacyApplyResult {
 pub struct PrivacyDriftItem {
     pub id: String,
     pub group: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group_en: Option<String>,
     pub title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub title_en: Option<String>,
     pub risk: String,
     pub applied_at: u64,
 }
@@ -520,8 +538,11 @@ fn eval_entry(entry: &CatalogEntry, build: u32, backup: &PrivacyBackup) -> Priva
     PrivacyItem {
         id: entry.id.clone(),
         group: entry.group.clone(),
+        group_en: entry.group_en.clone(),
         title: entry.title.clone(),
+        title_en: entry.title_en.clone(),
         description: entry.description.clone(),
+        description_en: entry.description_en.clone(),
         recommended: entry.recommended,
         enabled,
         target_type: if entry.kind == "service" {
@@ -683,6 +704,7 @@ fn apply_entries_batch(
             Err(error) => failed.push(PrivacyFailure {
                 id: entry.id.clone(),
                 title: entry.title.clone(),
+                title_en: entry.title_en.clone(),
                 error,
             }),
         }
@@ -693,6 +715,7 @@ fn apply_entries_batch(
             failed.push(PrivacyFailure {
                 id: "backup".to_string(),
                 title: "Respaldo de privacidad".to_string(),
+                title_en: Some("Privacy backup".to_string()),
                 error: e,
             });
         }
@@ -845,7 +868,9 @@ pub async fn get_privacy_drift() -> Result<Vec<PrivacyDriftItem>, String> {
                 drifted.push(PrivacyDriftItem {
                     id: entry.id.clone(),
                     group: entry.group.clone(),
+                    group_en: entry.group_en.clone(),
                     title: entry.title.clone(),
+                    title_en: entry.title_en.clone(),
                     risk: entry.risk.clone(),
                     applied_at: bk_entry.applied_at.unwrap_or(0),
                 });
