@@ -1,10 +1,10 @@
 use crate::state::AppState;
 use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
-use std::time::{Instant, SystemTime, UNIX_EPOCH};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sysinfo::{DiskKind, System};
 use tauri::State;
 use windows::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
@@ -61,21 +61,33 @@ pub struct FreeRamResult {
     pub ram_after_bytes: u64,
 }
 
-static LAST_NET_SAMPLE: Lazy<Mutex<Option<Instant>>> = Lazy::new(|| Mutex::new(None));
+#[derive(Debug, Default)]
+pub struct ProcessInventorySnapshot {
+    pub process_count: u32,
+    pub thread_count: u32,
+    pub threads_by_pid: HashMap<u32, u32>,
+    pub parents_by_pid: HashMap<u32, u32>,
+}
+
+const PROCESS_INVENTORY_TTL: Duration = Duration::from_millis(1500);
+
+static LAST_NET_SAMPLE: Lazy<Mutex<Option<(Instant, HashMap<String, (u64, u64)>)>>> =
+    Lazy::new(|| Mutex::new(None));
 static LAST_METRICS: Lazy<Mutex<Option<LiveMetrics>>> = Lazy::new(|| Mutex::new(None));
+static PROCESS_INVENTORY: Lazy<Mutex<Option<(Instant, Arc<ProcessInventorySnapshot>)>>> =
+    Lazy::new(|| Mutex::new(None));
 static LAST_DISK_REFRESH_MS: AtomicU64 = AtomicU64::new(0);
 
 fn get_uptime_secs() -> u64 {
     unsafe { GetTickCount64() / 1000 }
 }
 
-fn count_processes_and_threads() -> (u32, u32) {
-    let mut proc_count: u32 = 0;
-    let mut thread_count: u32 = 0;
+fn capture_process_inventory() -> ProcessInventorySnapshot {
+    let mut inventory = ProcessInventorySnapshot::default();
     unsafe {
         let snap = match CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) {
             Ok(h) if h != INVALID_HANDLE_VALUE => h,
-            _ => return (0, 0),
+            _ => return inventory,
         };
         let mut entry = PROCESSENTRY32W {
             dwSize: std::mem::size_of::<PROCESSENTRY32W>() as u32,
@@ -83,8 +95,15 @@ fn count_processes_and_threads() -> (u32, u32) {
         };
         if Process32FirstW(snap, &mut entry).is_ok() {
             loop {
-                proc_count += 1;
-                thread_count = thread_count.saturating_add(entry.cntThreads);
+                inventory.process_count = inventory.process_count.saturating_add(1);
+                inventory.thread_count =
+                    inventory.thread_count.saturating_add(entry.cntThreads);
+                inventory
+                    .threads_by_pid
+                    .insert(entry.th32ProcessID, entry.cntThreads);
+                inventory
+                    .parents_by_pid
+                    .insert(entry.th32ProcessID, entry.th32ParentProcessID);
                 if Process32NextW(snap, &mut entry).is_err() {
                     break;
                 }
@@ -92,7 +111,44 @@ fn count_processes_and_threads() -> (u32, u32) {
         }
         let _ = CloseHandle(snap);
     }
-    (proc_count, thread_count)
+    inventory
+}
+
+/// Reuse one Toolhelp snapshot for metrics and the process list while fresh.
+/// A failed snapshot is represented as empty data for the TTL, matching the
+/// previous callers' safe fallback and preventing rapid retry loops.
+pub fn process_inventory_snapshot() -> Arc<ProcessInventorySnapshot> {
+    let Ok(mut cached) = PROCESS_INVENTORY.lock() else {
+        return Arc::new(ProcessInventorySnapshot::default());
+    };
+
+    let now = Instant::now();
+    if let Some((captured_at, snapshot)) = cached.as_ref() {
+        if now.duration_since(*captured_at) < PROCESS_INVENTORY_TTL {
+            return Arc::clone(snapshot);
+        }
+    }
+
+    let snapshot = Arc::new(capture_process_inventory());
+    *cached = Some((Instant::now(), Arc::clone(&snapshot)));
+    snapshot
+}
+
+/// Capture current process ancestry for destructive tree operations and refresh
+/// the shared cache so subsequent read-only consumers can reuse this snapshot.
+pub fn refresh_process_inventory_snapshot() -> Arc<ProcessInventorySnapshot> {
+    let Ok(mut cached) = PROCESS_INVENTORY.lock() else {
+        return Arc::new(capture_process_inventory());
+    };
+
+    let snapshot = Arc::new(capture_process_inventory());
+    *cached = Some((Instant::now(), Arc::clone(&snapshot)));
+    snapshot
+}
+
+fn count_processes_and_threads() -> (u32, u32) {
+    let snapshot = process_inventory_snapshot();
+    (snapshot.process_count, snapshot.thread_count)
 }
 
 fn detect_gpu_model() -> String {
@@ -310,28 +366,46 @@ pub async fn get_live_metrics(state: State<'_, AppState>) -> Result<LiveMetrics,
 
         let mut networks = networks_arc.lock().map_err(|e| e.to_string())?;
         networks.refresh(false);
-        let mut rx_total: u64 = 0;
-        let mut tx_total: u64 = 0;
-        for (_name, data) in networks.iter() {
-            rx_total = rx_total.saturating_add(data.received());
-            tx_total = tx_total.saturating_add(data.transmitted());
-        }
+        let current_networks: HashMap<String, (u64, u64)> = networks
+            .iter()
+            .map(|(name, data)| {
+                (
+                    name.clone(),
+                    (data.received(), data.transmitted()),
+                )
+            })
+            .collect();
         drop(networks);
 
         let now = Instant::now();
         let (net_rx_bytes_per_sec, net_tx_bytes_per_sec) = match LAST_NET_SAMPLE.lock() {
             Ok(mut guard) => {
-                let rates = if let Some(prev) = *guard {
-                    let dt = now.duration_since(prev).as_secs_f64();
-                    if dt > 0.05 {
-                        (rx_total as f64 / dt, tx_total as f64 / dt)
-                    } else {
-                        (0.0, 0.0)
-                    }
-                } else {
-                    (0.0, 0.0)
-                };
-                *guard = Some(now);
+                let rates = guard
+                    .as_ref()
+                    .and_then(|(prev_time, prev_networks)| {
+                        let dt = now.duration_since(*prev_time).as_secs_f64();
+                        if dt <= 0.05 {
+                            return None;
+                        }
+
+                        // sysinfo exposes cumulative byte counters. Sum deltas by
+                        // interface so newly added/reset interfaces do not create spikes.
+                        let (rx_delta, tx_delta) = current_networks.iter().fold(
+                            (0_u64, 0_u64),
+                            |(rx_sum, tx_sum), (name, (rx_now, tx_now))| {
+                                let Some((rx_prev, tx_prev)) = prev_networks.get(name) else {
+                                    return (rx_sum, tx_sum);
+                                };
+                                (
+                                    rx_sum.saturating_add(rx_now.saturating_sub(*rx_prev)),
+                                    tx_sum.saturating_add(tx_now.saturating_sub(*tx_prev)),
+                                )
+                            },
+                        );
+                        Some((rx_delta as f64 / dt, tx_delta as f64 / dt))
+                    })
+                    .unwrap_or((0.0, 0.0));
+                *guard = Some((now, current_networks));
                 rates
             }
             Err(_) => (0.0, 0.0),

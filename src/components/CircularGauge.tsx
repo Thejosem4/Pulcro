@@ -25,18 +25,7 @@ export default function CircularGauge({
   const dashOffset = circumference * (1 - clamped / 100);
 
   return (
-    <div
-      style={{
-        background: "var(--bg-card)",
-        border: "1px solid var(--border)",
-        borderRadius: 16,
-        padding: "18px 16px",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: 10,
-      }}
-    >
+    <div className="pulcro-gauge-card">
       <div
         style={{
           position: "relative",
@@ -52,7 +41,13 @@ export default function CircularGauge({
           height={size}
           viewBox={`0 0 ${size} ${size}`}
           style={{ transform: "rotate(-90deg)" }}
-          aria-label={`${label}: ${clamped.toFixed(0)}%`}
+          role="meter"
+          aria-label={label}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(clamped)}
+          aria-valuetext={`${Math.round(clamped)}%`}
+          focusable="false"
         >
           <circle
             cx={size / 2}
@@ -72,12 +67,11 @@ export default function CircularGauge({
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
-            style={{
-              transition: "stroke-dashoffset 450ms ease, stroke 300ms ease",
-            }}
+            className="pulcro-gauge-progress"
           />
         </svg>
         <div
+          aria-hidden="true"
           style={{
             position: "absolute",
             inset: 0,

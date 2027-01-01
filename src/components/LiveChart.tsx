@@ -203,66 +203,42 @@ export default function LiveChart({
   }, [data, secondaryData, maxValue, height]);
 
   return (
-    <div
-      style={{
-        background: "var(--bg-card)",
-        border: "1px solid var(--border)",
-        borderRadius: 16,
-        padding: 16,
-        display: "flex",
-        flexDirection: "column",
-        gap: 10,
-      }}
-    >
-      <div
-        style={{
-          display: "flex",
-          justifyContent: "space-between",
-          alignItems: "baseline",
-          gap: 8,
-        }}
-      >
-        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+    <div className="pulcro-chart-card">
+      <div className="pulcro-chart-heading">
+        <div className="pulcro-chart-heading-main">
           <span
-            style={{
-              fontSize: 14,
-              fontWeight: 600,
-              color: "var(--text-primary)",
-            }}
+            className="pulcro-chart-title"
           >
             {title}
           </span>
           {(primaryLegend || secondaryLegend) && (
-            <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 11, color: "var(--text-secondary)" }}>
+            <div className="pulcro-chart-legend">
               {primaryLegend && (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 99, background: color, display: "inline-block" }} />
+                <span className="pulcro-chart-legend-item">
+                  <span className="pulcro-chart-legend-dot" style={{ background: color }} />
                   {primaryLegend}
                 </span>
               )}
               {secondaryLegend && (
-                <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                  <span style={{ width: 8, height: 8, borderRadius: 99, background: secondaryColor, display: "inline-block" }} />
+                <span className="pulcro-chart-legend-item">
+                  <span className="pulcro-chart-legend-dot" style={{ background: secondaryColor }} />
                   {secondaryLegend}
                 </span>
               )}
             </div>
           )}
         </div>
-        <span
-          style={{
-            fontSize: 13,
-            fontWeight: 600,
-            color: "var(--text-primary)",
-            fontVariantNumeric: "tabular-nums",
-          }}
-        >
-          {valueLabel}
-        </span>
+        <span className="pulcro-chart-value">{valueLabel}</span>
       </div>
 
-      <div ref={containerRef} style={{ width: "100%", height }}>
-        <canvas ref={canvasRef} style={{ display: "block", width: "100%", height }} />
+      <div
+        ref={containerRef}
+        className="pulcro-chart-plot"
+        style={{ height }}
+        role="img"
+        aria-label={[title, valueLabel, primaryLegend, secondaryLegend].filter(Boolean).join(". ")}
+      >
+        <canvas ref={canvasRef} aria-hidden="true" style={{ display: "block", width: "100%", height }} />
       </div>
     </div>
   );

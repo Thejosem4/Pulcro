@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 use sysinfo::{Disks, ProcessesToUpdate, System};
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE};
+use winreg::enums::{
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WRITE,
+};
 use winreg::RegKey;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -346,7 +348,7 @@ fn write_registry_value(
     value: u32,
 ) -> Result<(), String> {
     let root = hive.root_key();
-    let (key, _) = root.create_subkey(subkey).map_err(|e| {
+    let (key, _) = root.create_subkey_with_flags(subkey, KEY_WRITE).map_err(|e| {
         if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(5) {
             format!(
                 "Permiso denegado al acceder a {}: ejecuta Pulcro como Administrador (botón de escudo en la barra lateral) para aplicar este ajuste. ({})",
@@ -374,8 +376,23 @@ fn write_registry_value(
 
 fn delete_registry_value(hive: HiveKind, subkey: &str, value_name: &str) -> Result<(), String> {
     let root = hive.root_key();
-    let Ok(key) = root.open_subkey_with_flags(subkey, KEY_SET_VALUE) else {
-        return Ok(());
+    let key = match root.open_subkey_with_flags(subkey, KEY_SET_VALUE) {
+        Ok(key) => key,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(e)
+            if e.kind() == std::io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(5) =>
+        {
+            return Err(format!(
+                "Permiso denegado al restaurar {}: ejecuta Pulcro como Administrador (botón de escudo en la barra lateral). ({})",
+                value_name, e
+            ));
+        }
+        Err(e) => {
+            return Err(format!(
+                "No se pudo abrir la clave para restaurar {}: {}",
+                value_name, e
+            ));
+        }
     };
     match key.delete_value(value_name) {
         Ok(()) => Ok(()),
@@ -764,13 +781,23 @@ pub async fn toggle_privacy_item(id: String, enable: bool) -> Result<bool, Strin
         let mut backup = load_backup();
         if enable {
             apply_entry_enable(entry, &mut backup)?;
-            let _ = save_backup(&backup);
+            save_backup(&backup).map_err(|e| {
+                format!(
+                    "El ajuste se aplicó, pero no se pudo guardar su respaldo reversible: {}",
+                    e
+                )
+            })?;
         } else {
             let existing = backup.entries.get(&entry.id).cloned();
             restore_entry_from_backup(entry, existing.as_ref())?;
             if existing.is_some() {
                 backup.entries.remove(&entry.id);
-                let _ = save_backup(&backup);
+                save_backup(&backup).map_err(|e| {
+                    format!(
+                        "El ajuste se restauró, pero no se pudo actualizar el archivo de respaldo: {}",
+                        e
+                    )
+                })?;
             }
         }
 
