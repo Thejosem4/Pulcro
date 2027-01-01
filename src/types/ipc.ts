@@ -144,6 +144,16 @@ export interface DeleteLeftoversResult {
 }
 
 // --- Agente 3: Privacidad y Arranque ---
+export type PrivacyRisk = "bajo" | "medio" | "alto";
+
+export interface PrivacyChangePreview {
+  kind: "registry" | "service";
+  target: string;
+  value_name?: string | null;
+  protected_value?: string | null;
+  default_value?: string | null;
+}
+
 export interface PrivacyItem {
   id: string;
   group: string;
@@ -152,22 +162,78 @@ export interface PrivacyItem {
   recommended: boolean;
   enabled: boolean; // true = protección activa (privacidad mejorada)
   target_type: "registry" | "service";
+  risk: PrivacyRisk;
+  profiles: string[];
+  min_build?: number | null;
+  max_build?: number | null;
+  supported: boolean;
+  has_backup: boolean;
+  reverted: boolean;
+  preview: PrivacyChangePreview;
 }
 
 export interface PrivacySummary {
   total: number;
   active: number;
+  windows_build: number;
+  backup_count: number;
+  drifted_count: number;
   items: PrivacyItem[];
+}
+
+export interface PrivacyFailure {
+  id: string;
+  title: string;
+  error: string;
+}
+
+export interface PrivacyApplyResult {
+  summary: PrivacySummary;
+  applied_ids: string[];
+  skipped_ids: string[];
+  failed: PrivacyFailure[];
+}
+
+export interface PrivacyDriftItem {
+  id: string;
+  group: string;
+  title: string;
+  risk: PrivacyRisk;
+  applied_at: number;
+}
+
+export interface ImpactSnapshot {
+  label: string;
+  timestamp: number;
+  ram_used_mb: number;
+  ram_total_mb: number;
+  process_count: number;
+  startup_enabled_count: number;
+  disk_free_bytes: number;
+  privacy_active: number;
+  privacy_total: number;
+}
+
+export interface ImpactReport {
+  baseline: ImpactSnapshot | null;
+  current: ImpactSnapshot;
+  ram_delta_mb: number;
+  process_delta: number;
+  startup_delta: number;
+  disk_free_delta_bytes: number;
+  privacy_active_delta: number;
 }
 
 export interface StartupItem {
   id: string;
   name: string;
+  display_name?: string;
   command: string;
   publisher: string;
   location: string;
   impact: "alto" | "medio" | "bajo" | "desconocido";
   enabled: boolean;
+  icon_data_url?: string | null;
 }
 
 // --- Agente 4: Hooks de Sistema ---

@@ -36,3 +36,30 @@ jobs:
       - name: Auditoría de dependencias (npm audit)
         run: npm audit --audit-level=high
         continue-on-error: true
+
+  rust-windows:
+    name: Pruebas y Clippy (Windows / Rust)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Preparar dist mínimo para tauri::generate_context
+        run: npm install && npm run build
+
+      - name: Ejecutar pruebas unitarias (cargo test)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Análisis estático (cargo clippy)
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -W clippy::all
