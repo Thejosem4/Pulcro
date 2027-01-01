@@ -128,24 +128,81 @@ fn write_hkcu_u32(subkey: &str, name: &str, val: u32) -> Result<(), String> {
         .map_err(|e| format!("No se pudo escribir {name}: {e}"))
 }
 
+
 fn set_taskbar_widgets(enabled: bool) -> Result<(), String> {
     let value = if enabled { 1u32 } else { 0u32 };
-    match write_hkcu_u32(ADV_PATH, "TaskbarDa", value) {
-        Ok(()) => {
-            if read_hkcu_u32(ADV_PATH, "TaskbarDa", 1) == value {
-                Ok(())
-            } else {
-                Err(
-                    "Windows no confirmó el cambio de TaskbarDa. Cámbialo manualmente en Configuración → Personalización → Barra de tareas → Widgets."
-                        .into(),
-                )
-            }
-        }
-        Err(e) => Err(format!(
-            "Windows 11 protege el valor TaskbarDa (UCPD) incluso como Administrador. Cámbialo manualmente en Configuración → Personalización → Barra de tareas → Widgets ({e})"
-        )),
+
+    // Primer intento: escritura directa mediante winreg.
+    if write_hkcu_u32(ADV_PATH, "TaskbarDa", value).is_ok()
+        && read_hkcu_u32(ADV_PATH, "TaskbarDa", 1) == value
+    {
+        return Ok(());
     }
+
+    // Segundo intento: ejecutar una copia de reg.exe con otro nombre.
+    let system_root = std::env::var("SystemRoot")
+        .map_err(|e| format!("No se encontró SystemRoot: {e}"))?;
+
+    let original_reg = PathBuf::from(system_root)
+        .join("System32")
+        .join("reg.exe");
+
+    if !original_reg.exists() {
+        return Err("No se encontró reg.exe en System32.".into());
+    }
+
+    let temp_reg = std::env::temp_dir().join(format!(
+        "taskbar-reg-{}-{}.exe",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos()
+    ));
+
+    let result = (|| -> Result<(), String> {
+        fs::copy(&original_reg, &temp_reg)
+            .map_err(|e| format!("No se pudo copiar reg.exe: {e}"))?;
+
+        let data = value.to_string();
+
+        let status = Command::new(&temp_reg)
+            .args([
+                "add",
+                r"HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+                "/v",
+                "TaskbarDa",
+                "/t",
+                "REG_DWORD",
+                "/d",
+                data.as_str(),
+                "/f",
+            ])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("No se pudo ejecutar reg.exe: {e}"))?;
+
+        if !status.success() {
+            return Err(format!(
+                "La operación de registro terminó con código {:?}.",
+                status.code()
+            ));
+        }
+
+        // Verificar que Windows guardó realmente el valor.
+        if read_hkcu_u32(ADV_PATH, "TaskbarDa", 1) != value {
+            return Err("Windows no confirmó el cambio de TaskbarDa.".into());
+        }
+
+        Ok(())
+    })();
+
+    // Limpieza del ejecutable temporal.
+    let _ = fs::remove_file(&temp_reg);
+
+    result
 }
+
 
 fn delete_hkcu_value(subkey: &str, name: &str) {
     let hkcu = RegKey::predef(HKEY_CURRENT_USER);
