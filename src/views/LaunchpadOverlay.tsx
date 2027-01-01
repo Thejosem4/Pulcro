@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { AppConfig, LauncherAppItem } from "../types/ipc";
+import { useI18n } from "../i18n";
 
 const ICON_GRADIENTS = [
   "linear-gradient(135deg, #3b82f6 0%, #2563eb 100%)",
@@ -88,6 +89,29 @@ export default function LaunchpadOverlay({
   config: AppConfig;
   onUpdateConfig: (patch: Partial<AppConfig>) => void;
 }) {
+  const { tr } = useI18n();
+  const categoryLabel = (cat: string): string => {
+    switch (cat) {
+      case "Todas":
+        return tr("Todas", "All");
+      case "Fijadas":
+        return tr("Fijadas", "Pinned");
+      case "Frecuentes":
+        return tr("Frecuentes", "Frequent");
+      case "Recientes":
+        return tr("Recientes", "Recent");
+      case "Productividad":
+        return tr("Productividad", "Productivity");
+      case "Navegadores":
+        return tr("Navegadores", "Browsers");
+      case "Sistema":
+        return tr("Sistema", "System");
+      case "Utilidades":
+        return tr("Utilidades", "Utilities");
+      default:
+        return cat;
+    }
+  };
   const [apps, setApps] = useState<LauncherAppItem[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [query, setQuery] = useState("");
@@ -349,7 +373,10 @@ export default function LaunchpadOverlay({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar aplicaciones... (Enter para abrir, Esc para cerrar)"
+            placeholder={tr(
+              "Buscar aplicaciones... (Enter para abrir, Esc para cerrar)",
+              "Search apps... (Enter to open, Esc to close)",
+            )}
             className="w-full bg-transparent outline-none text-sm placeholder:opacity-60"
           />
           {query && (
@@ -370,7 +397,7 @@ export default function LaunchpadOverlay({
             background: acrylicOn ? "var(--launchpad-surface)" : "var(--bg-card)",
             borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
           }}
-          title="Recargar iconos y aplicaciones"
+          title={tr("Recargar iconos y aplicaciones", "Reload icons and apps")}
         >
           <RefreshCw size={15} className={refreshing ? "animate-spin" : ""} />
         </button>
@@ -382,7 +409,7 @@ export default function LaunchpadOverlay({
             background: acrylicOn ? "var(--launchpad-surface)" : "var(--bg-card)",
             borderColor: acrylicOn ? "var(--launchpad-border)" : "var(--border)",
           }}
-          title="Cerrar (Esc)"
+          title={tr("Cerrar (Esc)", "Close (Esc)")}
         >
           <X size={15} />
         </button>
@@ -407,7 +434,7 @@ export default function LaunchpadOverlay({
                 color: active ? "var(--accent-blue)" : "var(--text-secondary)",
               }}
             >
-              {cat}
+              {categoryLabel(cat)}
               {active && (
                 <span
                   className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full"
@@ -424,12 +451,24 @@ export default function LaunchpadOverlay({
         {pageApps.length === 0 ? (
           <div className="h-full flex items-center justify-center text-sm text-center px-6 opacity-65">
             {category === "Fijadas"
-              ? "Aún no tienes aplicaciones fijadas. Pasa el cursor sobre una app y pulsa el pin."
+              ? tr(
+                  "Aún no tienes aplicaciones fijadas. Pasa el cursor sobre una app y pulsa el pin.",
+                  "You have no pinned apps yet. Hover over an app and click the pin.",
+                )
               : category === "Frecuentes"
-                ? "Todavía no hay aplicaciones frecuentes. Abre apps desde el Launchpad para verlas aquí."
+                ? tr(
+                    "Todavía no hay aplicaciones frecuentes. Abre apps desde el Launchpad para verlas aquí.",
+                    "No frequent apps yet. Open apps from Launchpad to see them here.",
+                  )
                 : category === "Recientes"
-                  ? "Todavía no hay historial reciente. Abre apps desde el Launchpad para verlas aquí."
-                  : `No se encontraron aplicaciones para "${query}".`}
+                  ? tr(
+                      "Todavía no hay historial reciente. Abre apps desde el Launchpad para verlas aquí.",
+                      "No recent history yet. Open apps from Launchpad to see them here.",
+                    )
+                  : tr(
+                      `No se encontraron aplicaciones para "${query}".`,
+                      `No apps found for "${query}".`,
+                    )}
           </div>
         ) : layout === "list" ? (
           <div className="flex flex-col gap-1">
@@ -476,9 +515,12 @@ export default function LaunchpadOverlay({
                   <div className="min-w-0 flex-1">
                     <div className="text-sm font-medium truncate">{app.name}</div>
                     <div className="text-[11px] opacity-60 truncate">
-                      {app.target_category}
+                      {categoryLabel(app.target_category)}
                       {(usageMap[app.lnk_path]?.count ?? 0) > 0
-                        ? ` · ${usageMap[app.lnk_path].count} apertura(s)`
+                        ? tr(
+                            ` · ${usageMap[app.lnk_path].count} apertura(s)`,
+                            ` · ${usageMap[app.lnk_path].count} launch(es)`,
+                          )
                         : ""}
                     </div>
                   </div>
@@ -491,7 +533,7 @@ export default function LaunchpadOverlay({
                         : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                     }`}
                     style={isPinned ? { color: "var(--accent-blue)" } : undefined}
-                    title={isPinned ? "Desfijar" : "Fijar en Favoritas"}
+                    title={isPinned ? tr("Desfijar", "Unpin") : tr("Fijar en Favoritas", "Pin to Favorites")}
                   >
                     <Pin size={13} />
                   </button>
@@ -538,7 +580,7 @@ export default function LaunchpadOverlay({
                         : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                     }`}
                     style={isPinned ? { color: "var(--accent-blue)" } : undefined}
-                    title={isPinned ? "Desfijar" : "Fijar en Favoritas"}
+                    title={isPinned ? tr("Desfijar", "Unpin") : tr("Fijar en Favoritas", "Pin to Favorites")}
                   >
                     <Pin size={12} />
                   </button>
@@ -601,16 +643,16 @@ export default function LaunchpadOverlay({
             type="button"
             onClick={() => runSystem("explorer")}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
-            title="Abrir Explorador de archivos"
+            title={tr("Abrir Explorador de archivos", "Open File Explorer")}
           >
             <FolderOpen size={14} />
-            <span>Archivos</span>
+            <span>{tr("Archivos", "Files")}</span>
           </button>
           <button
             type="button"
             onClick={() => runSystem("terminal")}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
-            title="Abrir Terminal"
+            title={tr("Abrir Terminal", "Open Terminal")}
           >
             <Terminal size={14} />
             <span>Terminal</span>
@@ -619,16 +661,16 @@ export default function LaunchpadOverlay({
             type="button"
             onClick={() => runSystem("taskmgr")}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
-            title="Administrador de tareas"
+            title={tr("Administrador de tareas", "Task Manager")}
           >
             <Activity size={14} />
-            <span>Tareas</span>
+            <span>{tr("Tareas", "Tasks")}</span>
           </button>
           <button
             type="button"
             onClick={() => runSystem("settings")}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs transition-colors cursor-pointer hover:bg-[var(--bg-hover)]"
-            title="Configuración de Windows"
+            title={tr("Configuración de Windows", "Windows Settings")}
           >
             <Settings size={14} />
             <span>Windows</span>
@@ -680,7 +722,7 @@ export default function LaunchpadOverlay({
             type="button"
             onClick={() => runSystem("lock")}
             className="p-2 rounded-lg transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title="Bloquear equipo"
+            title={tr("Bloquear equipo", "Lock PC")}
           >
             <Lock size={15} />
           </button>
@@ -688,7 +730,7 @@ export default function LaunchpadOverlay({
             type="button"
             onClick={() => runSystem("sleep")}
             className="p-2 rounded-lg transition-colors cursor-pointer text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-            title="Suspender"
+            title={tr("Suspender", "Sleep")}
           >
             <Moon size={15} />
           </button>
@@ -698,12 +740,15 @@ export default function LaunchpadOverlay({
             className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer text-[var(--accent-red)] hover:bg-[var(--accent-red-soft)]"
             title={
               confirmPower === "restart"
-                ? "Clic de nuevo para confirmar reinicio"
-                : "Reiniciar"
+                ? tr(
+                    "Clic de nuevo para confirmar reinicio",
+                    "Click again to confirm restart",
+                  )
+                : tr("Reiniciar", "Restart")
             }
           >
             <RotateCcw size={15} />
-            {confirmPower === "restart" && <span>¿Reiniciar?</span>}
+            {confirmPower === "restart" && <span>{tr("¿Reiniciar?", "Restart?")}</span>}
           </button>
           <button
             type="button"
@@ -711,12 +756,15 @@ export default function LaunchpadOverlay({
             className="flex items-center gap-1 px-2 py-2 rounded-lg text-xs transition-colors cursor-pointer text-[var(--accent-red)] hover:bg-[var(--accent-red-soft)]"
             title={
               confirmPower === "shutdown"
-                ? "Clic de nuevo para confirmar apagado"
-                : "Apagar"
+                ? tr(
+                    "Clic de nuevo para confirmar apagado",
+                    "Click again to confirm shutdown",
+                  )
+                : tr("Apagar", "Shut down")
             }
           >
             <Power size={15} />
-            {confirmPower === "shutdown" && <span>¿Apagar?</span>}
+            {confirmPower === "shutdown" && <span>{tr("¿Apagar?", "Shut down?")}</span>}
           </button>
         </div>
       </div>

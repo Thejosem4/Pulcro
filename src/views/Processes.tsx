@@ -6,6 +6,7 @@ import {
   Search,
   Trash2,
 } from "lucide-react";
+import { useI18n } from "../i18n";
 import { ProcessItem } from "../types/ipc";
 
 type SortKey =
@@ -26,6 +27,7 @@ function formatBytes(bytes: number): string {
 }
 
 export default function Processes() {
+  const { tr } = useI18n();
   const [processes, setProcesses] = useState<ProcessItem[]>([]);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
@@ -130,7 +132,12 @@ export default function Processes() {
     setStatusMsg(null);
     try {
       await invoke("kill_process", { pid: proc.pid });
-      setStatusMsg(`Proceso finalizado: ${proc.name} (PID ${proc.pid}).`);
+      setStatusMsg(
+        tr(
+          `Proceso finalizado: ${proc.name} (PID ${proc.pid}).`,
+          `Process terminated: ${proc.name} (PID ${proc.pid}).`,
+        ),
+      );
       await load();
     } catch (err) {
       setStatusMsg(String(err));
@@ -144,7 +151,12 @@ export default function Processes() {
     setStatusMsg(null);
     try {
       const count = await invoke<number>("kill_process_tree", { pid: proc.pid });
-      setStatusMsg(`Árbol finalizado: ${count} procesos cerrados (${proc.name}).`);
+      setStatusMsg(
+        tr(
+          `Árbol finalizado: ${count} procesos cerrados (${proc.name}).`,
+          `Process tree terminated: ${count} processes closed (${proc.name}).`,
+        ),
+      );
       await load();
     } catch (err) {
       setStatusMsg(String(err));
@@ -170,10 +182,13 @@ export default function Processes() {
       >
         <div>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: "var(--text-primary)" }}>
-            Procesos
+            {tr("Procesos", "Processes")}
           </h1>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
-            {filtered.length} de {processes.length} procesos activos (actualización cada 2 s).
+            {tr(
+              `${filtered.length} de ${processes.length} procesos activos (actualización cada 2 s).`,
+              `${filtered.length} of ${processes.length} active processes (updates every 2 s).`,
+            )}
           </p>
         </div>
 
@@ -199,7 +214,7 @@ export default function Processes() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por nombre, PID o ruta…"
+            placeholder={tr("Buscar por nombre, PID o ruta…", "Search by name, PID, or path…")}
             style={{
               width: "100%",
               padding: "8px 12px 8px 34px",
@@ -239,7 +254,7 @@ export default function Processes() {
               fontSize: 12,
             }}
           >
-            Cerrar
+            {tr("Cerrar", "Close")}
           </button>
         </div>
       )}
@@ -275,13 +290,13 @@ export default function Processes() {
                 zIndex: 1,
               }}
             >
-              <Th onClick={() => handleSort("name")}>Proceso{sortIndicator("name")}</Th>
+              <Th onClick={() => handleSort("name")}>{tr("Proceso", "Process")}{sortIndicator("name")}</Th>
               <Th align="right" onClick={() => handleSort("pid")}>PID{sortIndicator("pid")}</Th>
               <Th align="right" onClick={() => handleSort("cpu_percent")}>CPU{sortIndicator("cpu_percent")}</Th>
-              <Th align="right" onClick={() => handleSort("memory_bytes")}>Memoria{sortIndicator("memory_bytes")}</Th>
-              <Th align="right" onClick={() => handleSort("io")}>E/S Disco{sortIndicator("io")}</Th>
-              <Th align="right" onClick={() => handleSort("threads")}>Hilos{sortIndicator("threads")}</Th>
-              <Th align="right">Acciones</Th>
+              <Th align="right" onClick={() => handleSort("memory_bytes")}>{tr("Memoria", "Memory")}{sortIndicator("memory_bytes")}</Th>
+              <Th align="right" onClick={() => handleSort("io")}>{tr("E/S Disco", "Disk I/O")}{sortIndicator("io")}</Th>
+              <Th align="right" onClick={() => handleSort("threads")}>{tr("Hilos", "Threads")}{sortIndicator("threads")}</Th>
+              <Th align="right">{tr("Acciones", "Actions")}</Th>
             </tr>
           </thead>
           <tbody>
@@ -343,14 +358,14 @@ export default function Processes() {
                   <td style={{ padding: "10px 14px", textAlign: "right", whiteSpace: "nowrap" }}>
                     <div style={{ display: "inline-flex", gap: 6 }}>
                       <ActionButton
-                        title="Abrir ubicación del archivo"
+                        title={tr("Abrir ubicación del archivo", "Open file location")}
                         disabled={!proc.exe_path || isBusy}
                         onClick={() => handleOpenLocation(proc)}
                       >
                         <FolderOpen size={14} />
                       </ActionButton>
                       <ActionButton
-                        title="Finalizar árbol de procesos"
+                        title={tr("Finalizar árbol de procesos", "End process tree")}
                         disabled={proc.pid <= 4 || isBusy}
                         danger
                         onClick={() => handleKillTree(proc)}
@@ -358,7 +373,7 @@ export default function Processes() {
                         <GitFork size={14} />
                       </ActionButton>
                       <ActionButton
-                        title="Finalizar tarea"
+                        title={tr("Finalizar tarea", "End task")}
                         disabled={proc.pid <= 4 || isBusy}
                         danger
                         onClick={() => handleKill(proc)}
@@ -380,7 +395,10 @@ export default function Processes() {
                     color: "var(--text-secondary)",
                   }}
                 >
-                  No se encontraron procesos que coincidan con la búsqueda.
+                  {tr(
+                    "No se encontraron procesos que coincidan con la búsqueda.",
+                    "No processes found matching your search.",
+                  )}
                 </td>
               </tr>
             )}

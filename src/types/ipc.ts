@@ -18,6 +18,8 @@ export type ViewId =
 
 export type ThemeMode = "system" | "dark" | "light";
 
+export type AppLanguage = "es" | "en";
+
 export type LauncherLayout = "grid" | "compact" | "list";
 
 export interface LauncherUsageEntry {
@@ -27,6 +29,7 @@ export interface LauncherUsageEntry {
 
 export interface AppConfig {
   theme: ThemeMode;
+  language?: AppLanguage;
   accent_color?: string;
   launcher_hook_enabled: boolean;
   fn_remap_enabled: boolean;

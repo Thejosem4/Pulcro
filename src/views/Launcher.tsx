@@ -21,6 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { AppConfig, HooksStatus, LauncherAppItem, LauncherLayout } from "../types/ipc";
+import { useI18n } from "../i18n";
 
 interface LauncherProps {
   config: AppConfig;
@@ -96,6 +97,34 @@ const LAYOUT_OPTIONS: { id: LauncherLayout; label: string; icon: typeof LayoutGr
 ];
 
 export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
+  const { tr } = useI18n();
+  const categoryLabel = (cat: string): string => {
+    switch (cat) {
+      case "Todas":
+        return tr("Todas", "All");
+      case "Fijadas":
+        return tr("Fijadas", "Pinned");
+      case "Frecuentes":
+        return tr("Frecuentes", "Frequent");
+      case "Recientes":
+        return tr("Recientes", "Recent");
+      case "Productividad":
+        return tr("Productividad", "Productivity");
+      case "Navegadores":
+        return tr("Navegadores", "Browsers");
+      case "Sistema":
+        return tr("Sistema", "System");
+      case "Utilidades":
+        return tr("Utilidades", "Utilities");
+      default:
+        return cat;
+    }
+  };
+  const layoutLabel = (id: LauncherLayout): string => {
+    if (id === "compact") return tr("Compacta", "Compact");
+    if (id === "list") return tr("Lista", "List");
+    return tr("Cuadrícula", "Grid");
+  };
   const [apps, setApps] = useState<LauncherAppItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState<HooksStatus>({
@@ -205,7 +234,12 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         setApps(appList);
         setStatus(hookStatus);
       } catch (err) {
-        notify(`Error al cargar accesos directos: ${String(err)}`);
+        notify(
+          tr(
+            `Error al cargar accesos directos: ${String(err)}`,
+            `Error loading shortcuts: ${String(err)}`,
+          ),
+        );
       } finally {
         setLoading(false);
       }
@@ -318,11 +352,22 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
       onUpdateConfig({ launcher_hook_enabled: next });
       notify(
         next
-          ? "Tecla Windows ahora abre el Launchpad flotante (Ctrl+Esc conserva el menú nativo)"
-          : "Hook de tecla Windows desactivado",
+          ? tr(
+              "Tecla Windows ahora abre el Launchpad flotante (Ctrl+Esc conserva el menú nativo)",
+              "Windows key now opens the floating Launchpad (Ctrl+Esc keeps the native menu)",
+            )
+          : tr(
+              "Hook de tecla Windows desactivado",
+              "Windows key hook disabled",
+            ),
       );
     } catch (err) {
-      notify(`No se pudo cambiar el hook: ${String(err)}`);
+      notify(
+        tr(
+          `No se pudo cambiar el hook: ${String(err)}`,
+          `Could not toggle hook: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -340,7 +385,12 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     try {
       await invoke("open_launchpad_overlay");
     } catch (err) {
-      notify(`Error al abrir Launchpad: ${String(err)}`);
+      notify(
+        tr(
+          `Error al abrir Launchpad: ${String(err)}`,
+          `Error opening Launchpad: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -351,14 +401,22 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         await invoke("launch_shortcut", { lnkPath: app.lnk_path, asAdmin });
         notify(
           asAdmin
-            ? `Abriendo ${app.name} como administrador`
-            : `Abriendo ${app.name}`,
+            ? tr(
+                `Abriendo ${app.name} como administrador`,
+                `Opening ${app.name} as administrator`,
+              )
+            : tr(`Abriendo ${app.name}`, `Opening ${app.name}`),
         );
       } catch (err) {
-        notify(`Error al abrir ${app.name}: ${String(err)}`);
+        notify(
+          tr(
+            `Error al abrir ${app.name}: ${String(err)}`,
+            `Error opening ${app.name}: ${String(err)}`,
+          ),
+        );
       }
     },
-    [notify],
+    [notify, tr],
   );
 
   useEffect(() => {
@@ -397,10 +455,15 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     const current = new Set(config.pinned_apps ?? []);
     if (current.has(app.lnk_path)) {
       current.delete(app.lnk_path);
-      notify(`${app.name} desfijado`);
+      notify(tr(`${app.name} desfijado`, `${app.name} unpinned`));
     } else {
       current.add(app.lnk_path);
-      notify(`${app.name} fijado en Favoritas`);
+      notify(
+        tr(
+          `${app.name} fijado en Favoritas`,
+          `${app.name} pinned to Favorites`,
+        ),
+      );
     }
     onUpdateConfig({ pinned_apps: Array.from(current) });
   };
@@ -412,10 +475,15 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
     if (isHidden) {
       current.delete(app.lnk_path);
       current.delete(app.name);
-      notify(`${app.name} ahora es visible`);
+      notify(tr(`${app.name} ahora es visible`, `${app.name} is now visible`));
     } else {
       current.add(app.lnk_path);
-      notify(`${app.name} ocultado del Launchpad`);
+      notify(
+        tr(
+          `${app.name} ocultado del Launchpad`,
+          `${app.name} hidden from Launchpad`,
+        ),
+      );
     }
     onUpdateConfig({ hidden_apps: Array.from(current) });
   };
@@ -454,8 +522,13 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Launchpad</h1>
           <p className="text-sm opacity-70">
-            {filteredApps.length} aplicaciones visibles
-            {hiddenCount > 0 ? ` · ${hiddenCount} ocultas` : ""}
+            {tr(
+              `${filteredApps.length} aplicaciones visibles`,
+              `${filteredApps.length} visible apps`,
+            )}
+            {hiddenCount > 0
+              ? tr(` · ${hiddenCount} ocultas`, ` · ${hiddenCount} hidden`)
+              : ""}
           </p>
         </div>
 
@@ -464,10 +537,13 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             type="button"
             onClick={handleOpenOverlay}
             className="btn btn-primary text-sm"
-            title="Abrir ventana flotante del Launchpad"
+            title={tr(
+              "Abrir ventana flotante del Launchpad",
+              "Open floating Launchpad window",
+            )}
           >
             <ExternalLink size={15} />
-            <span>Abrir Launchpad</span>
+            <span>{tr("Abrir Launchpad", "Open Launchpad")}</span>
           </button>
 
           <button
@@ -482,7 +558,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                 ? "var(--border-accent)"
                 : "var(--border)",
             }}
-            title="Intercepta la tecla Windows solo cuando se pulsa y suelta sin combinar"
+            title={tr(
+              "Intercepta la tecla Windows solo cuando se pulsa y suelta sin combinar",
+              "Intercepts the Windows key only when pressed and released alone",
+            )}
           >
             <span
               className="w-2 h-2 rounded-full"
@@ -492,7 +571,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                   : "#9ca3af",
               }}
             />
-            <span>Tecla Win → Launchpad</span>
+            <span>{tr("Tecla Win → Launchpad", "Win Key → Launchpad")}</span>
             <span
               className="text-xs px-1.5 py-0.5 rounded-md font-semibold"
               style={{
@@ -518,7 +597,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                 : "var(--bg-card)",
               borderColor: "var(--border)",
             }}
-            title="Ajustes de cuadrícula y apariencia"
+            title={tr(
+              "Ajustes de cuadrícula y apariencia",
+              "Grid & appearance settings",
+            )}
           >
             <SlidersHorizontal size={18} />
           </button>
@@ -531,7 +613,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               backgroundColor: "var(--bg-card)",
               borderColor: "var(--border)",
             }}
-            title="Reescanear accesos directos e iconos"
+            title={tr(
+              "Reescanear accesos directos e iconos",
+              "Rescan shortcuts and icons",
+            )}
           >
             <RefreshCw size={18} className={loading ? "animate-spin" : ""} />
           </button>
@@ -548,7 +633,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
           }}
         >
           <div className="flex flex-col gap-1.5">
-            <span className="opacity-75">Diseño</span>
+            <span className="opacity-75">{tr("Diseño", "Layout")}</span>
             <div className="flex items-center gap-1">
               {LAYOUT_OPTIONS.map((opt) => {
                 const Icon = opt.icon;
@@ -568,7 +653,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                         : "var(--border)",
                       color: active ? "var(--accent-blue)" : "var(--text-secondary)",
                     }}
-                    title={opt.label}
+                    title={layoutLabel(opt.id)}
                   >
                     <Icon size={13} />
                   </button>
@@ -577,7 +662,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             </div>
           </div>
           <label className="flex flex-col gap-1.5">
-            <span className="opacity-75">Columnas: {cols}</span>
+            <span className="opacity-75">{tr(`Columnas: ${cols}`, `Columns: ${cols}`)}</span>
             <input
               type="range"
               min={4}
@@ -591,7 +676,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="opacity-75">Filas: {rows}</span>
+            <span className="opacity-75">{tr(`Filas: ${rows}`, `Rows: ${rows}`)}</span>
             <input
               type="range"
               min={2}
@@ -605,7 +690,9 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="opacity-75">Tamaño icono: {iconSize} px</span>
+            <span className="opacity-75">
+              {tr(`Tamaño icono: ${iconSize} px`, `Icon size: ${iconSize} px`)}
+            </span>
             <input
               type="range"
               min={40}
@@ -626,7 +713,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               onChange={handleToggleAcrylic}
             />
             <Sparkles size={14} />
-            <span>Acrílico Win11</span>
+            <span>{tr("Acrílico Win11", "Win11 Acrylic")}</span>
           </label>
           <div className="flex flex-col gap-1.5">
             <label className="flex items-center gap-2 cursor-pointer">
@@ -637,7 +724,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                   onUpdateConfig({ show_filler_apps: e.target.checked })
                 }
               />
-              <span>Mostrar utilidades y desinstaladores</span>
+              <span>{tr("Mostrar utilidades y desinstaladores", "Show utilities & uninstallers")}</span>
             </label>
             <button
               type="button"
@@ -645,7 +732,11 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
               className="flex items-center gap-1.5 opacity-80 hover:opacity-100 cursor-pointer text-left"
             >
               {showHidden ? <Eye size={13} /> : <EyeOff size={13} />}
-              <span>{showHidden ? "Ocultar escondidas" : "Ver apps ocultas"}</span>
+              <span>
+                {showHidden
+                  ? tr("Ocultar escondidas", "Hide hidden apps")
+                  : tr("Ver apps ocultas", "Show hidden apps")}
+              </span>
             </button>
           </div>
         </div>
@@ -665,7 +756,10 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar aplicaciones o categorías..."
+            placeholder={tr(
+              "Buscar aplicaciones o categorías...",
+              "Search apps or categories...",
+            )}
             className="w-full bg-transparent outline-none text-sm"
           />
           {query && (
@@ -695,7 +789,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                   color: active ? "var(--accent)" : "var(--text-secondary)",
                 }}
               >
-                {cat}
+                {categoryLabel(cat)}
                 {active && (
                   <span
                     className="absolute left-2 right-2 bottom-0 h-0.5 rounded-full"
@@ -721,7 +815,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                 backgroundColor: "var(--bg-card)",
                 borderColor: "var(--border)",
               }}
-              title="Página anterior"
+              title={tr("Página anterior", "Previous page")}
             >
               <ChevronLeft size={20} />
             </button>
@@ -731,28 +825,46 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
         <div ref={gridScrollRef} className="flex-1 min-h-0 overflow-y-auto py-1.5 px-2">
           {loading ? (
             <div className="h-full flex items-center justify-center text-sm opacity-70">
-              Indexando aplicaciones e iconos limpios...
+              {tr(
+                "Indexando aplicaciones e iconos limpios...",
+                "Indexing apps and clean icons...",
+              )}
             </div>
           ) : pageApps.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center gap-2 text-center px-6 opacity-75">
               {category === "Frecuentes" ? (
                 <>
                   <Flame size={22} className="opacity-60" />
-                  <p className="text-sm font-medium">Aún no hay aplicaciones frecuentes</p>
+                  <p className="text-sm font-medium">
+                    {tr("Aún no hay aplicaciones frecuentes", "No frequent apps yet")}
+                  </p>
                   <p className="text-xs opacity-75 max-w-sm">
-                    Abre aplicaciones desde el Launchpad o esta vista para que aparezcan aquí ordenadas por uso.
+                    {tr(
+                      "Abre aplicaciones desde el Launchpad o esta vista para que aparezcan aquí ordenadas por uso.",
+                      "Open apps from Launchpad or this view to see them sorted by usage here.",
+                    )}
                   </p>
                 </>
               ) : category === "Recientes" ? (
                 <>
                   <Clock size={22} className="opacity-60" />
-                  <p className="text-sm font-medium">Aún no hay aplicaciones recientes</p>
+                  <p className="text-sm font-medium">
+                    {tr("Aún no hay aplicaciones recientes", "No recent apps yet")}
+                  </p>
                   <p className="text-xs opacity-75 max-w-sm">
-                    Las últimas aplicaciones abiertas desde Pulcro aparecerán aquí automáticamente.
+                    {tr(
+                      "Las últimas aplicaciones abiertas desde Pulcro aparecerán aquí automáticamente.",
+                      "Apps recently opened from Pulcro will appear here automatically.",
+                    )}
                   </p>
                 </>
               ) : (
-                <p className="text-sm">No se encontraron aplicaciones para esta vista.</p>
+                <p className="text-sm">
+                  {tr(
+                    "No se encontraron aplicaciones para esta vista.",
+                    "No apps found for this view.",
+                  )}
+                </p>
               )}
             </div>
           ) : layout === "list" ? (
@@ -817,9 +929,12 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                     <div className="min-w-0 flex-1">
                       <div className="text-sm font-medium truncate">{app.name}</div>
                       <div className="text-xs opacity-60 truncate">
-                        {app.target_category}
+                        {categoryLabel(app.target_category)}
                         {usage && usage.count > 0
-                          ? ` · ${usage.count} ${usage.count === 1 ? "apertura" : "aperturas"}`
+                          ? tr(
+                              ` · ${usage.count} ${usage.count === 1 ? "apertura" : "aperturas"}`,
+                              ` · ${usage.count} ${usage.count === 1 ? "launch" : "launches"}`,
+                            )
                           : ""}
                       </div>
                     </div>
@@ -835,7 +950,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                           : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                       }`}
                       style={isPinned ? { color: "var(--accent-blue)" } : undefined}
-                      title={isPinned ? "Desfijar" : "Fijar"}
+                      title={isPinned ? tr("Desfijar", "Unpin") : tr("Fijar", "Pin")}
                     >
                       <Pin size={13} />
                     </button>
@@ -895,7 +1010,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                           : "opacity-0 group-hover:opacity-65 hover:!opacity-100"
                       }`}
                       style={isPinned ? { color: "var(--accent-blue)" } : undefined}
-                      title={isPinned ? "Desfijar" : "Fijar"}
+                      title={isPinned ? tr("Desfijar", "Unpin") : tr("Fijar", "Pin")}
                     >
                       <Pin size={12} />
                     </button>
@@ -955,7 +1070,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                 backgroundColor: "var(--bg-card)",
                 borderColor: "var(--border)",
               }}
-              title="Página siguiente"
+              title={tr("Página siguiente", "Next page")}
             >
               <ChevronRight size={20} />
             </button>
@@ -980,14 +1095,22 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
                       ? "var(--accent-blue)"
                       : "rgba(128,128,128,0.35)",
                 }}
-                aria-label={`Ir a página ${idx + 1}`}
+                aria-label={tr(`Ir a página ${idx + 1}`, `Go to page ${idx + 1}`)}
               />
             ))}
           </div>
         )}
         <p className="text-xs opacity-60">
-          Pulsa <strong>Tecla Win</strong> para abrir el Launchpad flotante ·{" "}
-          <strong>Ctrl + Esc</strong> abre el menú Inicio de Windows.
+          {tr("Pulsa", "Press")} <strong>{tr("Tecla Win", "Win Key")}</strong>{" "}
+          {tr(
+            "para abrir el Launchpad flotante ·",
+            "to open the floating Launchpad ·",
+          )}{" "}
+          <strong>Ctrl + Esc</strong>{" "}
+          {tr(
+            "abre el menú Inicio de Windows.",
+            "opens the Windows Start menu.",
+          )}
         </p>
       </div>
 
@@ -1009,7 +1132,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[var(--bg-hover)] text-left cursor-pointer"
           >
             <Play size={14} />
-            <span>Abrir</span>
+            <span>{tr("Abrir", "Open")}</span>
           </button>
           <button
             type="button"
@@ -1017,7 +1140,7 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             className="w-full flex items-center gap-2.5 px-3.5 py-2 hover:bg-[var(--bg-hover)] text-left cursor-pointer"
           >
             <Shield size={14} />
-            <span>Abrir como administrador</span>
+            <span>{tr("Abrir como administrador", "Run as administrator")}</span>
           </button>
           <button
             type="button"
@@ -1027,8 +1150,8 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             <Pin size={14} />
             <span>
               {pinnedSet.has(ctxMenu.app.lnk_path)
-                ? "Desfijar de Favoritas"
-                : "Fijar en Favoritas"}
+                ? tr("Desfijar de Favoritas", "Unpin from Favorites")
+                : tr("Fijar en Favoritas", "Pin to Favorites")}
             </span>
           </button>
           <button
@@ -1039,12 +1162,12 @@ export default function Launcher({ config, onUpdateConfig }: LauncherProps) {
             {hiddenSet.has(ctxMenu.app.lnk_path) ? (
               <>
                 <Eye size={14} />
-                <span>Mostrar en Launchpad</span>
+                <span>{tr("Mostrar en Launchpad", "Show in Launchpad")}</span>
               </>
             ) : (
               <>
                 <EyeOff size={14} />
-                <span>Ocultar del Launchpad</span>
+                <span>{tr("Ocultar del Launchpad", "Hide from Launchpad")}</span>
               </>
             )}
           </button>

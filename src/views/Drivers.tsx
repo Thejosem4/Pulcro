@@ -16,8 +16,10 @@ import {
 } from "lucide-react";
 import { DriverItem, DriverUpdateItem, JobItem } from "../types/ipc";
 import { useJobs } from "../context/JobsContext";
+import { useI18n } from "../i18n";
 
 export default function Drivers() {
+  const { tr } = useI18n();
   const { snapshot, cancelJob } = useJobs();
   const [drivers, setDrivers] = useState<DriverItem[]>([]);
   const [loadingList, setLoadingList] = useState(false);
@@ -73,7 +75,12 @@ export default function Drivers() {
       const list = await invoke<DriverItem[]>("list_drivers");
       setDrivers(list);
     } catch (err) {
-      setError(`Error cargando inventario: ${String(err)}`);
+      setError(
+        tr(
+          `Error cargando inventario: ${String(err)}`,
+          `Error loading inventory: ${String(err)}`,
+        ),
+      );
     } finally {
       setLoadingList(false);
     }
@@ -107,7 +114,12 @@ export default function Drivers() {
     try {
       await invoke<string>("export_drivers", { destDir: backupDir });
     } catch (err) {
-      setError(`Error en respaldo: ${String(err)}`);
+      setError(
+        tr(
+          `Error en respaldo: ${String(err)}`,
+          `Backup error: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -116,7 +128,12 @@ export default function Drivers() {
     try {
       await invoke<string>("restore_drivers", { sourceDir: restoreDir });
     } catch (err) {
-      setError(`Error al restaurar: ${String(err)}`);
+      setError(
+        tr(
+          `Error al restaurar: ${String(err)}`,
+          `Restore error: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -128,7 +145,12 @@ export default function Drivers() {
       setUpdates(list);
       setSelectedUpdates(new Set(list.map((u) => u.update_id)));
     } catch (err) {
-      setError(`Error buscando controladores en Windows Update: ${String(err)}`);
+      setError(
+        tr(
+          `Error buscando controladores en Windows Update: ${String(err)}`,
+          `Error searching drivers in Windows Update: ${String(err)}`,
+        ),
+      );
     } finally {
       setSearchingUpdates(false);
     }
@@ -143,7 +165,12 @@ export default function Drivers() {
         createRestorePoint,
       });
     } catch (err) {
-      setError(`Error instalando controladores: ${String(err)}`);
+      setError(
+        tr(
+          `Error instalando controladores: ${String(err)}`,
+          `Error installing drivers: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -153,10 +180,13 @@ export default function Drivers() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
             <HardDrive size={22} />
-            <span>Controladores y Respaldo</span>
+            <span>{tr("Controladores y Respaldo", "Drivers & Backup")}</span>
           </h1>
           <p className="text-sm opacity-70">
-            Inventario CIM/WMI, copia de seguridad con pnputil y actualizaciones firmadas vía Windows Update (100 % bajo demanda).
+            {tr(
+              "Inventario CIM/WMI, copia de seguridad con pnputil y actualizaciones firmadas vía Windows Update (100 % bajo demanda).",
+              "CIM/WMI inventory, pnputil backup, and signed updates via Windows Update (100% on demand).",
+            )}
           </p>
         </div>
       </div>
@@ -176,7 +206,12 @@ export default function Drivers() {
         <div className="card space-y-3">
           <div className="flex items-center gap-2 font-semibold text-sm">
             <Archive size={16} />
-            <span>Copia de seguridad (Exportar drivers de terceros)</span>
+            <span>
+              {tr(
+                "Copia de seguridad (Exportar drivers de terceros)",
+                "Backup (Export third-party drivers)",
+              )}
+            </span>
           </div>
           <div className="flex gap-2">
             <input
@@ -193,7 +228,7 @@ export default function Drivers() {
                 className="btn btn-danger text-sm shrink-0"
               >
                 <X size={14} />
-                <span>Cancelar</span>
+                <span>{tr("Cancelar", "Cancel")}</span>
               </button>
             ) : (
               <button
@@ -202,7 +237,7 @@ export default function Drivers() {
                 className="btn btn-primary text-sm shrink-0"
               >
                 <Archive size={14} />
-                <span>Exportar</span>
+                <span>{tr("Exportar", "Export")}</span>
               </button>
             )}
           </div>
@@ -226,13 +261,18 @@ export default function Drivers() {
                   onClick={() =>
                     invoke("open_driver_folder", { path: exportJob.target }).catch(
                       (err) =>
-                        setError(`No se pudo abrir la carpeta: ${String(err)}`),
+                        setError(
+                          tr(
+                            `No se pudo abrir la carpeta: ${String(err)}`,
+                            `Could not open folder: ${String(err)}`,
+                          ),
+                        ),
                     )
                   }
                   className="btn btn-ghost text-xs px-2 py-1"
                 >
                   <FolderOpen size={13} />
-                  <span>Abrir carpeta</span>
+                  <span>{tr("Abrir carpeta", "Open folder")}</span>
                 </button>
               )}
             </div>
@@ -242,7 +282,12 @@ export default function Drivers() {
         <div className="card space-y-3">
           <div className="flex items-center gap-2 font-semibold text-sm">
             <RotateCcw size={16} />
-            <span>Restaurar / Rollback desde carpeta</span>
+            <span>
+              {tr(
+                "Restaurar / Rollback desde carpeta",
+                "Restore / Rollback from folder",
+              )}
+            </span>
           </div>
           <div className="flex gap-2">
             <input
@@ -259,7 +304,7 @@ export default function Drivers() {
                 className="btn btn-danger text-sm shrink-0"
               >
                 <X size={14} />
-                <span>Cancelar</span>
+                <span>{tr("Cancelar", "Cancel")}</span>
               </button>
             ) : (
               <button
@@ -268,7 +313,7 @@ export default function Drivers() {
                 className="btn btn-secondary text-sm shrink-0"
               >
                 <RotateCcw size={14} />
-                <span>Restaurar</span>
+                <span>{tr("Restaurar", "Restore")}</span>
               </button>
             )}
           </div>
@@ -295,10 +340,18 @@ export default function Drivers() {
           <div>
             <h2 className="text-sm font-semibold flex items-center gap-2">
               <ShieldCheck size={16} />
-              <span>Actualizaciones firmadas (Windows Update API)</span>
+              <span>
+                {tr(
+                  "Actualizaciones firmadas (Windows Update API)",
+                  "Signed updates (Windows Update API)",
+                )}
+              </span>
             </h2>
             <p className="text-xs opacity-70">
-              Filtra automáticamente versiones beta/preview. Continúa en segundo plano si cambias de pestaña.
+              {tr(
+                "Filtra automáticamente versiones beta/preview. Continúa en segundo plano si cambias de pestaña.",
+                "Automatically filters out beta/preview versions. Continues in the background if you switch tabs.",
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -314,7 +367,9 @@ export default function Drivers() {
                 <Search size={14} />
               )}
               <span>
-                {searchingUpdates ? "Buscando..." : "Buscar actualizaciones"}
+                {searchingUpdates
+                  ? tr("Buscando...", "Checking...")
+                  : tr("Buscar actualizaciones", "Check for updates")}
               </span>
             </button>
             {isInstallActive && installJob ? (
@@ -324,7 +379,7 @@ export default function Drivers() {
                 className="btn btn-danger text-sm"
               >
                 <X size={14} />
-                <span>Cancelar instalación</span>
+                <span>{tr("Cancelar instalación", "Cancel installation")}</span>
               </button>
             ) : (
               updates &&
@@ -336,7 +391,9 @@ export default function Drivers() {
                   className="btn btn-primary text-sm"
                 >
                   <Download size={14} />
-                  <span>Instalar ({selectedUpdates.size})</span>
+                  <span>
+                    {tr("Instalar", "Install")} ({selectedUpdates.size})
+                  </span>
                 </button>
               )
             )}
@@ -350,7 +407,10 @@ export default function Drivers() {
             onChange={(e) => setCreateRestorePoint(e.target.checked)}
           />
           <span>
-            Crear Punto de restauración del sistema antes de instalar (recomendado)
+            {tr(
+              "Crear Punto de restauración del sistema antes de instalar (recomendado)",
+              "Create a system Restore Point before installing (recommended)",
+            )}
           </span>
         </label>
 
@@ -377,7 +437,10 @@ export default function Drivers() {
 
         {updates && updates.length === 0 && (
           <p className="text-xs opacity-75">
-            No hay actualizaciones de controladores pendientes en Windows Update.
+            {tr(
+              "No hay actualizaciones de controladores pendientes en Windows Update.",
+              "No pending driver updates in Windows Update.",
+            )}
           </p>
         )}
 
@@ -412,7 +475,9 @@ export default function Drivers() {
                     </div>
                   </div>
                   {u.reboot_required && (
-                    <span className="badge">Requiere reinicio</span>
+                    <span className="badge">
+                      {tr("Requiere reinicio", "Reboot required")}
+                    </span>
                   )}
                 </label>
               );
@@ -425,14 +490,18 @@ export default function Drivers() {
       <div className="card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-sm font-semibold">
-            Inventario de controladores ({filteredDrivers.length})
+            {tr("Inventario de controladores", "Driver inventory")} (
+            {filteredDrivers.length})
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <input
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Buscar dispositivo, fabricante o .inf..."
+              placeholder={tr(
+                "Buscar dispositivo, fabricante o .inf...",
+                "Search device, manufacturer, or .inf...",
+              )}
               className="input text-xs w-56"
             />
             <select
@@ -442,7 +511,7 @@ export default function Drivers() {
             >
               {classes.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {c === "Todas" ? tr("Todas", "All") : c}
                 </option>
               ))}
             </select>
@@ -458,7 +527,9 @@ export default function Drivers() {
                 <RefreshCw size={14} />
               )}
               <span>
-                {drivers.length === 0 ? "Cargar inventario" : "Actualizar"}
+                {drivers.length === 0
+                  ? tr("Cargar inventario", "Load inventory")
+                  : tr("Actualizar", "Refresh")}
               </span>
             </button>
           </div>
@@ -467,22 +538,32 @@ export default function Drivers() {
         {loadingList && drivers.length === 0 ? (
           <div className="py-8 text-center text-sm opacity-65 flex items-center justify-center gap-2">
             <Loader2 size={16} className="animate-spin" />
-            <span>Consultando controladores instalados...</span>
+            <span>
+              {tr(
+                "Consultando controladores instalados...",
+                "Querying installed drivers...",
+              )}
+            </span>
           </div>
         ) : drivers.length === 0 ? (
           <div className="py-8 text-center text-sm opacity-65">
-            Pulsa <strong>Cargar inventario</strong> para consultar los controladores instalados (0 % CPU en reposo).
+            {tr("Pulsa", "Click")}{" "}
+            <strong>{tr("Cargar inventario", "Load inventory")}</strong>{" "}
+            {tr(
+              "para consultar los controladores instalados (0 % CPU en reposo).",
+              "to query installed drivers (0% CPU when idle).",
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto max-h-96 overflow-y-auto">
             <table className="table w-full text-xs">
               <thead>
                 <tr>
-                  <th>Dispositivo</th>
-                  <th>Clase</th>
-                  <th>Fabricante</th>
-                  <th>Versión</th>
-                  <th>Fecha</th>
+                  <th>{tr("Dispositivo", "Device")}</th>
+                  <th>{tr("Clase", "Class")}</th>
+                  <th>{tr("Fabricante", "Manufacturer")}</th>
+                  <th>{tr("Versión", "Version")}</th>
+                  <th>{tr("Fecha", "Date")}</th>
                   <th>INF</th>
                 </tr>
               </thead>
@@ -490,7 +571,10 @@ export default function Drivers() {
                 {filteredDrivers.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="py-8 text-center opacity-65">
-                      No se encontraron controladores con el filtro actual.
+                      {tr(
+                        "No se encontraron controladores con el filtro actual.",
+                        "No drivers found matching the current filter.",
+                      )}
                     </td>
                   </tr>
                 ) : (

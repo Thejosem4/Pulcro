@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { AppConfig, ThemeMode, ViewId } from "./types/ipc";
 import { JobsProvider } from "./context/JobsContext";
+import { DEFAULT_APP_LANGUAGE, I18nProvider } from "./i18n";
 import JobsDrawer from "./components/JobsDrawer";
 import Sidebar from "./components/Sidebar";
 import Dashboard from "./views/Dashboard";
@@ -23,6 +24,7 @@ import About from "./views/About";
 
 const DEFAULT_CONFIG: AppConfig = {
   theme: "system",
+  language: DEFAULT_APP_LANGUAGE,
   accent_color: "#3b82f6",
   launcher_hook_enabled: false,
   fn_remap_enabled: false,
@@ -183,7 +185,9 @@ export default function App() {
 
   if (windowLabel === "launchpad") {
     return (
-      <LaunchpadOverlay config={config} onUpdateConfig={handleUpdateConfig} />
+      <I18nProvider language={config.language}>
+        <LaunchpadOverlay config={config} onUpdateConfig={handleUpdateConfig} />
+      </I18nProvider>
     );
   }
 
@@ -229,16 +233,18 @@ export default function App() {
   };
 
   return (
-    <JobsProvider onNavigate={setActiveView}>
-      <div className="app-shell">
-        <Sidebar
-          activeView={activeView}
-          onSelect={setActiveView}
-          isAdmin={isAdmin}
-        />
-        <main className="app-content">{renderView()}</main>
-        <JobsDrawer />
-      </div>
-    </JobsProvider>
+    <I18nProvider language={config.language}>
+      <JobsProvider onNavigate={setActiveView}>
+        <div className="app-shell">
+          <Sidebar
+            activeView={activeView}
+            onSelect={setActiveView}
+            isAdmin={isAdmin}
+          />
+          <main className="app-content">{renderView()}</main>
+          <JobsDrawer />
+        </div>
+      </JobsProvider>
+    </I18nProvider>
   );
 }

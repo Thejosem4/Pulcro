@@ -10,6 +10,7 @@ import {
   Zap,
 } from "lucide-react";
 import CircularGauge from "../components/CircularGauge";
+import { useI18n } from "../i18n";
 import {
   FreeRamResult,
   LiveMetrics,
@@ -38,14 +39,15 @@ function formatUptime(secs: number): string {
   return `${mins}m`;
 }
 
-function getGreeting(): string {
+function getGreeting(tr: (es: string, en: string) => string): string {
   const h = new Date().getHours();
-  if (h < 12) return "Buenos días";
-  if (h < 20) return "Buenas tardes";
-  return "Buenas noches";
+  if (h < 12) return tr("Buenos días", "Good morning");
+  if (h < 20) return tr("Buenas tardes", "Good afternoon");
+  return tr("Buenas noches", "Good evening");
 }
 
 export default function Dashboard({ onNavigate }: DashboardProps) {
+  const { tr } = useI18n();
   const [sysInfo, setSysInfo] = useState<SystemInfoSummary | null>(null);
   const [metrics, setMetrics] = useState<LiveMetrics | null>(null);
   const [topProcesses, setTopProcesses] = useState<ProcessItem[]>([]);
@@ -125,11 +127,19 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
       const res = await invoke<FreeRamResult>("free_ram");
       const mb = (res.freed_bytes / (1024 * 1024)).toFixed(0);
       setFeedback(
-        `Memoria optimizada: ${mb} MB liberados en ${res.processes_trimmed} procesos.`,
+        tr(
+          `Memoria optimizada: ${mb} MB liberados en ${res.processes_trimmed} procesos.`,
+          `Memory optimized: ${mb} MB freed across ${res.processes_trimmed} processes.`,
+        ),
       );
       await fetchMetrics();
     } catch (err) {
-      setFeedback(`No se pudo liberar memoria: ${String(err)}`);
+      setFeedback(
+        tr(
+          `No se pudo liberar memoria: ${String(err)}`,
+          `Could not free memory: ${String(err)}`,
+        ),
+      );
     } finally {
       setFreeing(false);
     }
@@ -162,7 +172,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               color: "var(--text-primary)",
             }}
           >
-            {getGreeting()}
+            {getGreeting(tr)}
             {sysInfo?.hostname ? `, ${sysInfo.hostname}` : ""}
           </h1>
           <p
@@ -172,7 +182,10 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
               color: "var(--text-secondary)",
             }}
           >
-            Estado general y monitorización local en tiempo real, sin telemetría.
+            {tr(
+              "Estado general y monitorización local en tiempo real, sin telemetría.",
+              "Overall status and real-time local monitoring, with no telemetry.",
+            )}
           </p>
         </div>
 
@@ -195,7 +208,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             }}
           >
             <Zap size={15} />
-            {freeing ? "Liberando…" : "Liberar RAM"}
+            {freeing ? tr("Liberando…", "Freeing…") : tr("Liberar RAM", "Free RAM")}
           </button>
 
           <button
@@ -215,7 +228,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             }}
           >
             <Sparkles size={15} />
-            Limpieza inteligente
+            {tr("Limpieza inteligente", "Smart clean")}
           </button>
         </div>
       </div>
@@ -253,12 +266,15 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           <div>
             <div style={{ fontSize: 14, fontWeight: 600, color: "var(--text-primary)" }}>
               {isHealthy
-                ? "Tu equipo está funcionando con fluidez"
-                : "Carga elevada detectada en el sistema"}
+                ? tr("Tu equipo está funcionando con fluidez", "Your PC is running smoothly")
+                : tr("Carga elevada detectada en el sistema", "High system load detected")}
             </div>
             <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
               {feedback ??
-                `${metrics?.process_count ?? "—"} procesos · ${metrics?.thread_count ?? "—"} hilos · Activo hace ${formatUptime(metrics?.uptime_secs ?? sysInfo?.uptime_secs ?? 0)}`}
+                tr(
+                  `${metrics?.process_count ?? "—"} procesos · ${metrics?.thread_count ?? "—"} hilos · Activo hace ${formatUptime(metrics?.uptime_secs ?? sysInfo?.uptime_secs ?? 0)}`,
+                  `${metrics?.process_count ?? "—"} processes · ${metrics?.thread_count ?? "—"} threads · Uptime ${formatUptime(metrics?.uptime_secs ?? sysInfo?.uptime_secs ?? 0)}`,
+                )}
             </div>
           </div>
         </div>
@@ -274,7 +290,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             whiteSpace: "nowrap",
           }}
         >
-          Ver rendimiento →
+          {tr("Ver rendimiento →", "View performance →")}
         </button>
       </div>
 
@@ -290,21 +306,42 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           label="CPU"
           value={cpuVal}
           subtitle={metrics?.cpu_freq_mhz ? `${(metrics.cpu_freq_mhz / 1000).toFixed(2)} GHz` : undefined}
-          detail={sysInfo ? `${sysInfo.cpu_cores_physical} núcleos / ${sysInfo.cpu_cores_logical} hilos` : "Monitorizando"}
+          detail={
+            sysInfo
+              ? tr(
+                  `${sysInfo.cpu_cores_physical} núcleos / ${sysInfo.cpu_cores_logical} hilos`,
+                  `${sysInfo.cpu_cores_physical} cores / ${sysInfo.cpu_cores_logical} threads`,
+                )
+              : tr("Monitorizando", "Monitoring")
+          }
           color={cpuVal > 80 ? "#ef4444" : "var(--accent, #3b82f6)"}
         />
         <CircularGauge
-          label="Memoria RAM"
+          label={tr("Memoria RAM", "RAM Memory")}
           value={ramVal}
           subtitle={metrics ? formatBytes(metrics.ram_used_bytes) : undefined}
-          detail={metrics ? `${formatBytes(metrics.ram_available_bytes)} libres de ${formatBytes(metrics.ram_total_bytes)}` : "Monitorizando"}
+          detail={
+            metrics
+              ? tr(
+                  `${formatBytes(metrics.ram_available_bytes)} libres de ${formatBytes(metrics.ram_total_bytes)}`,
+                  `${formatBytes(metrics.ram_available_bytes)} free of ${formatBytes(metrics.ram_total_bytes)}`,
+                )
+              : tr("Monitorizando", "Monitoring")
+          }
           color={ramVal > 85 ? "#f59e0b" : "#8b5cf6"}
         />
         <CircularGauge
-          label="Almacenamiento"
+          label={tr("Almacenamiento", "Storage")}
           value={diskVal}
           subtitle={metrics ? formatBytes(metrics.disk_free_bytes) : undefined}
-          detail={metrics ? `Libres de ${formatBytes(metrics.disk_total_bytes)}` : "Monitorizando"}
+          detail={
+            metrics
+              ? tr(
+                  `Libres de ${formatBytes(metrics.disk_total_bytes)}`,
+                  `Free of ${formatBytes(metrics.disk_total_bytes)}`,
+                )
+              : tr("Monitorizando", "Monitoring")
+          }
           color={diskVal > 90 ? "#ef4444" : "#10b981"}
         />
       </div>
@@ -332,24 +369,43 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <Monitor size={17} style={{ color: "var(--accent, #3b82f6)" }} />
             <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
-              Tu equipo
+              {tr("Tu equipo", "Your PC")}
             </h2>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 9, fontSize: 13 }}>
-            <InfoRow label="Sistema operativo" value={sysInfo?.os_version ?? "Cargando…"} />
-            <InfoRow label="Procesador" value={sysInfo?.cpu_model ?? "Cargando…"} />
-            <InfoRow label="Memoria total" value={sysInfo ? formatBytes(sysInfo.total_ram_bytes) : "Cargando…"} />
-            <InfoRow label="Gráficos" value={sysInfo?.gpu_model ?? "Cargando…"} />
-            <InfoRow label="Placa base" value={sysInfo?.motherboard ?? "Cargando…"} />
             <InfoRow
-              label="Almacenamiento"
-              value={sysInfo?.storage_summary ?? "Cargando…"}
+              label={tr("Sistema operativo", "Operating system")}
+              value={sysInfo?.os_version ?? tr("Cargando…", "Loading…")}
+            />
+            <InfoRow
+              label={tr("Procesador", "Processor")}
+              value={sysInfo?.cpu_model ?? tr("Cargando…", "Loading…")}
+            />
+            <InfoRow
+              label={tr("Memoria total", "Total memory")}
+              value={sysInfo ? formatBytes(sysInfo.total_ram_bytes) : tr("Cargando…", "Loading…")}
+            />
+            <InfoRow
+              label={tr("Gráficos", "Graphics")}
+              value={sysInfo?.gpu_model ?? tr("Cargando…", "Loading…")}
+            />
+            <InfoRow
+              label={tr("Placa base", "Motherboard")}
+              value={sysInfo?.motherboard ?? tr("Cargando…", "Loading…")}
+            />
+            <InfoRow
+              label={tr("Almacenamiento", "Storage")}
+              value={sysInfo?.storage_summary ?? tr("Cargando…", "Loading…")}
               icon={<HardDrive size={13} />}
             />
             <InfoRow
-              label="Privilegios"
-              value={sysInfo?.is_admin ? "Administrador" : "Usuario estándar"}
+              label={tr("Privilegios", "Privileges")}
+              value={
+                sysInfo?.is_admin
+                  ? tr("Administrador", "Administrator")
+                  : tr("Usuario estándar", "Standard user")
+              }
             />
           </div>
         </div>
@@ -376,7 +432,7 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
               <Activity size={17} style={{ color: "var(--accent, #3b82f6)" }} />
               <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
-                Top 5 procesos por RAM
+                {tr("Top 5 procesos por RAM", "Top 5 processes by RAM")}
               </h2>
             </div>
             <button
@@ -390,14 +446,14 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
                 cursor: "pointer",
               }}
             >
-              Ver todos →
+              {tr("Ver todos →", "View all →")}
             </button>
           </div>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
             {topProcesses.length === 0 ? (
               <div style={{ fontSize: 13, color: "var(--text-secondary)", padding: "16px 0" }}>
-                Esperando lectura de procesos…
+                {tr("Esperando lectura de procesos…", "Waiting for process list…")}
               </div>
             ) : (
               topProcesses.map((proc) => (

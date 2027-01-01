@@ -43,6 +43,7 @@ import {
   PrivacyRisk,
   PrivacySummary,
 } from "../types/ipc";
+import { useI18n } from "../i18n";
 
 type FilterKey =
   | "all"
@@ -140,10 +141,10 @@ function formatDiskDelta(bytes: number): { text: string; color: string } {
   };
 }
 
-function formatTimestamp(ts: number): string {
+function formatTimestamp(ts: number, locale = "es-ES"): string {
   if (!ts) return "—";
   const ms = ts < 1_000_000_000_000 ? ts * 1000 : ts;
-  return new Date(ms).toLocaleString("es-ES", {
+  return new Date(ms).toLocaleString(locale, {
     dateStyle: "short",
     timeStyle: "short",
   });
@@ -175,6 +176,77 @@ function getBuildCompatibilityText(item: PrivacyItem): string {
 }
 
 export default function Privacy() {
+  const { tr, isEn } = useI18n();
+  const locale = isEn ? "en-US" : "es-ES";
+  const filterLabel = (key: FilterKey): string => {
+    switch (key) {
+      case "all":
+        return tr("Todos", "All");
+      case "recommended":
+        return tr("Recomendados", "Recommended");
+      case "active":
+        return tr("Activos", "Active");
+      case "inactive":
+        return tr("Inactivos", "Inactive");
+      case "backed_up":
+        return tr("Respaldados", "Backed up");
+      case "reverted":
+        return tr("Revertidos", "Reverted");
+    }
+  };
+  const profileLabel = (key: ProfileKey): string => {
+    if (key === "basico") return tr("Básico", "Basic");
+    if (key === "juegos") return tr("Juegos", "Gaming");
+    return tr("Trabajo", "Work");
+  };
+  const profileDesc = (key: ProfileKey): string => {
+    if (key === "basico")
+      return tr(
+        "Privacidad esencial sin alterar funciones comunes",
+        "Essential privacy without altering common features",
+      );
+    if (key === "juegos")
+      return tr(
+        "Reduce telemetría y tareas en segundo plano al jugar",
+        "Reduces telemetry and background tasks while gaming",
+      );
+    return tr(
+      "Protección equilibrada y estable para entornos de oficina",
+      "Balanced and stable protection for office environments",
+    );
+  };
+  const riskLabel = (risk: PrivacyRisk): string => {
+    if (risk === "bajo") return tr("Riesgo bajo", "Low risk");
+    if (risk === "medio") return tr("Riesgo medio", "Medium risk");
+    return tr("Riesgo alto", "High risk");
+  };
+  const riskShort = (risk: PrivacyRisk): string => {
+    if (risk === "bajo") return tr("bajo", "low");
+    if (risk === "medio") return tr("medio", "medium");
+    return tr("alto", "high");
+  };
+  const buildCompatibilityText = (item: PrivacyItem): string => {
+    if (item.min_build && item.max_build) {
+      return `Windows build ${item.min_build}–${item.max_build}`;
+    }
+    if (item.min_build) {
+      return tr(
+        `Windows build ${item.min_build} o superior`,
+        `Windows build ${item.min_build} or later`,
+      );
+    }
+    if (item.max_build) {
+      return tr(
+        `Hasta Windows build ${item.max_build}`,
+        `Up to Windows build ${item.max_build}`,
+      );
+    }
+    return tr(
+      "Todas las compilaciones compatibles",
+      "All builds supported",
+    );
+  };
+
   const [summary, setSummary] = useState<PrivacySummary | null>(null);
   const [driftItems, setDriftItems] = useState<PrivacyDriftItem[]>([]);
   const [impactReport, setImpactReport] = useState<ImpactReport | null>(null);
@@ -238,12 +310,15 @@ export default function Privacy() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo leer el estado de privacidad: ${String(err)}`,
+        text: tr(
+          `No se pudo leer el estado de privacidad: ${String(err)}`,
+          `Could not read privacy status: ${String(err)}`,
+        ),
       });
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tr]);
 
   useEffect(() => {
     loadAll();
@@ -257,12 +332,18 @@ export default function Privacy() {
       const applied = result.applied_ids.length;
       const skipped = result.skipped_ids.length;
       const failedCount = result.failed.length;
-      const countsText = `${applied} aplicado${applied === 1 ? "" : "s"}, ${skipped} omitido${skipped === 1 ? "" : "s"}${failedCount > 0 ? `, ${failedCount} con error` : ""}`;
+      const countsText = tr(
+        `${applied} aplicado${applied === 1 ? "" : "s"}, ${skipped} omitido${skipped === 1 ? "" : "s"}${failedCount > 0 ? `, ${failedCount} con error` : ""}`,
+        `${applied} applied, ${skipped} skipped${failedCount > 0 ? `, ${failedCount} failed` : ""}`,
+      );
 
       if (failedCount > 0) {
         setFeedback({
           type: applied > 0 ? "warning" : "error",
-          text: `${actionLabel}: ${countsText}. Revisa los elementos que no se pudieron modificar.`,
+          text: tr(
+            `${actionLabel}: ${countsText}. Revisa los elementos que no se pudieron modificar.`,
+            `${actionLabel}: ${countsText}. Review the items that could not be modified.`,
+          ),
           failures: result.failed,
         });
       } else {
@@ -272,7 +353,7 @@ export default function Privacy() {
         });
       }
     },
-    [refreshDriftAndImpact],
+    [refreshDriftAndImpact, tr],
   );
 
   const handleToggle = async (item: PrivacyItem) => {
@@ -314,13 +395,22 @@ export default function Privacy() {
       setFeedback({
         type: "success",
         text: actual
-          ? `Protección activada: ${item.title}`
-          : `Configuración restaurada: ${item.title}`,
+          ? tr(
+              `Protección activada: ${item.title}`,
+              `Protection enabled: ${item.title}`,
+            )
+          : tr(
+              `Configuración restaurada: ${item.title}`,
+              `Setting restored: ${item.title}`,
+            ),
       });
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo cambiar "${item.title}": ${String(err)}`,
+        text: tr(
+          `No se pudo cambiar "${item.title}": ${String(err)}`,
+          `Could not change "${item.title}": ${String(err)}`,
+        ),
       });
     } finally {
       setBusyId(null);
@@ -335,7 +425,10 @@ export default function Privacy() {
       const result = await invoke<PrivacyApplyResult>(
         "apply_recommended_privacy",
       );
-      await applyBatchResult("Protecciones recomendadas", result);
+      await applyBatchResult(
+        tr("Protecciones recomendadas", "Recommended protections"),
+        result,
+      );
     } catch (err) {
       setFeedback({ type: "error", text: String(err) });
     } finally {
@@ -351,11 +444,17 @@ export default function Privacy() {
       const result = await invoke<PrivacyApplyResult>("apply_privacy_profile", {
         profile,
       });
-      await applyBatchResult(`Perfil «${label}»`, result);
+      await applyBatchResult(
+        tr(`Perfil «${label}»`, `Profile “${label}”`),
+        result,
+      );
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo aplicar el perfil «${label}»: ${String(err)}`,
+        text: tr(
+          `No se pudo aplicar el perfil «${label}»: ${String(err)}`,
+          `Could not apply profile “${label}”: ${String(err)}`,
+        ),
       });
     } finally {
       setBatchBusy(null);
@@ -368,11 +467,17 @@ export default function Privacy() {
     setFeedback(null);
     try {
       const result = await invoke<PrivacyApplyResult>("reapply_privacy_drift");
-      await applyBatchResult("Reaplicación de ajustes revertidos", result);
+      await applyBatchResult(
+        tr("Reaplicación de ajustes revertidos", "Reapply reverted settings"),
+        result,
+      );
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudieron reaplicar los ajustes revertidos: ${String(err)}`,
+        text: tr(
+          `No se pudieron reaplicar los ajustes revertidos: ${String(err)}`,
+          `Could not reapply reverted settings: ${String(err)}`,
+        ),
       });
     } finally {
       setBatchBusy(null);
@@ -392,13 +497,22 @@ export default function Privacy() {
         type: "success",
         text:
           nextSummary.backup_count === 0
-            ? `Respaldo restaurado correctamente (${nextSummary.active} de ${nextSummary.total} protecciones activas).`
-            : `Respaldo restaurado parcialmente: quedan ${nextSummary.backup_count} entradas pendientes en el respaldo.`,
+            ? tr(
+                `Respaldo restaurado correctamente (${nextSummary.active} de ${nextSummary.total} protecciones activas).`,
+                `Backup restored successfully (${nextSummary.active} of ${nextSummary.total} protections active).`,
+              )
+            : tr(
+                `Respaldo restaurado parcialmente: quedan ${nextSummary.backup_count} entradas pendientes en el respaldo.`,
+                `Backup partially restored: ${nextSummary.backup_count} entries remain in the backup.`,
+              ),
       });
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo restaurar el respaldo: ${String(err)}`,
+        text: tr(
+          `No se pudo restaurar el respaldo: ${String(err)}`,
+          `Could not restore backup: ${String(err)}`,
+        ),
       });
     } finally {
       setBatchBusy(null);
@@ -454,13 +568,22 @@ export default function Privacy() {
       setFeedback({
         type: "success",
         text: copied
-          ? "Perfil exportado y copiado al portapapeles."
-          : "Perfil exportado como archivo JSON.",
+          ? tr(
+              "Perfil exportado y copiado al portapapeles.",
+              "Profile exported and copied to clipboard.",
+            )
+          : tr(
+              "Perfil exportado como archivo JSON.",
+              "Profile exported as JSON file.",
+            ),
       });
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo exportar el perfil: ${String(err)}`,
+        text: tr(
+          `No se pudo exportar el perfil: ${String(err)}`,
+          `Could not export profile: ${String(err)}`,
+        ),
       });
     } finally {
       setBatchBusy(null);
@@ -494,11 +617,17 @@ export default function Privacy() {
       );
       setShowImportPanel(false);
       setImportJson("");
-      await applyBatchResult("Importación de perfil", result);
+      await applyBatchResult(
+        tr("Importación de perfil", "Profile import"),
+        result,
+      );
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo importar el perfil: ${String(err)}`,
+        text: tr(
+          `No se pudo importar el perfil: ${String(err)}`,
+          `Could not import profile: ${String(err)}`,
+        ),
       });
     } finally {
       setBatchBusy(null);
@@ -510,18 +639,24 @@ export default function Privacy() {
     setCapturingBaseline(true);
     try {
       await invoke<ImpactSnapshot>("capture_impact_snapshot", {
-        label: "Antes de optimizar",
+        label: tr("Antes de optimizar", "Before optimizing"),
       });
       const report = await invoke<ImpactReport>("get_impact_report");
       setImpactReport(report);
       setFeedback({
         type: "success",
-        text: "Línea base capturada con las métricas actuales del sistema.",
+        text: tr(
+          "Línea base capturada con las métricas actuales del sistema.",
+          "Baseline captured with current system metrics.",
+        ),
       });
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo capturar la línea base: ${String(err)}`,
+        text: tr(
+          `No se pudo capturar la línea base: ${String(err)}`,
+          `Could not capture baseline: ${String(err)}`,
+        ),
       });
     } finally {
       setCapturingBaseline(false);
@@ -537,7 +672,10 @@ export default function Privacy() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo medir el informe actual: ${String(err)}`,
+        text: tr(
+          `No se pudo medir el informe actual: ${String(err)}`,
+          `Could not measure current report: ${String(err)}`,
+        ),
       });
     } finally {
       setMeasuringImpact(false);
@@ -624,11 +762,13 @@ export default function Privacy() {
               className="w-6 h-6 shrink-0"
               style={{ color: "var(--accent-emerald)" }}
             />
-            Privacidad y Telemetría
+            {tr("Privacidad y Telemetría", "Privacy & Telemetry")}
           </h1>
           <p className="view-subtitle">
-            Control local y reversible de registro y servicios de Windows. Cero
-            envío de datos.
+            {tr(
+              "Control local y reversible de registro y servicios de Windows. Cero envío de datos.",
+              "Local and reversible control of Windows registry and services. Zero data sent.",
+            )}
             {summary?.windows_build
               ? ` · Build ${summary.windows_build}`
               : ""}
@@ -641,12 +781,15 @@ export default function Privacy() {
             onClick={loadAll}
             disabled={busy}
             className="btn btn-secondary btn-sm"
-            title="Volver a comprobar el estado real del registro, servicios, cambios revertidos e impacto"
+            title={tr(
+              "Volver a comprobar el estado real del registro, servicios, cambios revertidos e impacto",
+              "Recheck the actual status of registry, services, reverted changes and impact",
+            )}
           >
             <RefreshCw
               className={`w-3.5 h-3.5 ${loading ? "animate-spin-gpu" : ""}`}
             />
-            Actualizar
+            {tr("Actualizar", "Refresh")}
           </button>
 
           <button
@@ -654,12 +797,17 @@ export default function Privacy() {
             onClick={handleCreateRestorePoint}
             disabled={creatingRestore}
             className="btn btn-secondary btn-sm"
-            title="Crea un punto de restauración de Windows independiente de los perfiles"
+            title={tr(
+              "Crea un punto de restauración de Windows independiente de los perfiles",
+              "Creates a Windows restore point independent of profiles",
+            )}
           >
             <History
               className={`w-3.5 h-3.5 ${creatingRestore ? "animate-spin-gpu" : ""}`}
             />
-            {creatingRestore ? "Creando punto..." : "Punto de restauración"}
+            {creatingRestore
+              ? tr("Creando punto...", "Creating point...")
+              : tr("Punto de restauración", "Restore point")}
           </button>
 
           <button
@@ -669,12 +817,19 @@ export default function Privacy() {
             className="btn btn-secondary btn-sm"
             title={
               backupCount > 0
-                ? `Revertir ${backupCount} ajuste${backupCount === 1 ? "" : "s"} a su estado original exacto`
-                : "No hay ajustes respaldados para restaurar"
+                ? tr(
+                    `Revertir ${backupCount} ajuste${backupCount === 1 ? "" : "s"} a su estado original exacto`,
+                    `Revert ${backupCount} setting${backupCount === 1 ? "" : "s"} to their exact original state`,
+                  )
+                : tr(
+                    "No hay ajustes respaldados para restaurar",
+                    "No backed-up settings to restore",
+                  )
             }
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            Restaurar respaldo{backupCount > 0 ? ` (${backupCount})` : ""}
+            {tr("Restaurar respaldo", "Restore backup")}
+            {backupCount > 0 ? ` (${backupCount})` : ""}
           </button>
 
           <button
@@ -691,8 +846,8 @@ export default function Privacy() {
               className={`w-3.5 h-3.5 ${batchBusy === "recommended" ? "animate-pulse-gpu" : ""}`}
             />
             {batchBusy === "recommended"
-              ? "Aplicando..."
-              : "Aplicar recomendadas"}
+              ? tr("Aplicando...", "Applying...")
+              : tr("Aplicar recomendadas", "Apply recommended")}
           </button>
         </div>
       </div>
@@ -712,9 +867,12 @@ export default function Privacy() {
               style={{ color: "var(--accent-amber)" }}
             />
             <span style={{ color: "var(--text-primary)" }}>
-              Se revertirán <strong>{backupCount}</strong> ajuste
-              {backupCount === 1 ? "" : "s"} a su estado original exacto
-              guardado antes de la primera modificación.
+              {tr("Se revertirán", "This will revert")}{" "}
+              <strong>{backupCount}</strong>{" "}
+              {tr(
+                `ajuste${backupCount === 1 ? "" : "s"} a su estado original exacto guardado antes de la primera modificación.`,
+                `setting${backupCount === 1 ? "" : "s"} to the exact original state saved before the first change.`,
+              )}
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -723,7 +881,7 @@ export default function Privacy() {
               onClick={() => setConfirmRestore(false)}
               className="btn btn-ghost btn-sm"
             >
-              Cancelar
+              {tr("Cancelar", "Cancel")}
             </button>
             <button
               type="button"
@@ -736,7 +894,7 @@ export default function Privacy() {
               }}
             >
               <Undo2 className="w-3.5 h-3.5" />
-              Confirmar restauración
+              {tr("Confirmar restauración", "Confirm restore")}
             </button>
           </div>
         </div>
@@ -750,22 +908,23 @@ export default function Privacy() {
             style={{ color: "var(--text-muted)" }}
           >
             <SlidersHorizontal className="w-3.5 h-3.5" />
-            Perfiles
+            {tr("Perfiles", "Profiles")}
           </span>
           {PROFILE_OPTIONS.map((profile) => {
             const Icon = profile.icon;
             const isApplying = batchBusy === `profile:${profile.key}`;
+            const label = profileLabel(profile.key);
             return (
               <button
                 key={profile.key}
                 type="button"
                 disabled={busy}
-                onClick={() => handleApplyProfile(profile.key, profile.label)}
+                onClick={() => handleApplyProfile(profile.key, label)}
                 className="btn btn-secondary btn-sm"
-                title={profile.description}
+                title={profileDesc(profile.key)}
               >
                 <Icon className="w-3.5 h-3.5" />
-                {isApplying ? "Aplicando..." : profile.label}
+                {isApplying ? tr("Aplicando...", "Applying...") : label}
               </button>
             );
           })}
@@ -777,20 +936,25 @@ export default function Privacy() {
             onClick={handleExportProfile}
             disabled={busy}
             className="btn btn-ghost btn-sm"
-            title="Exportar configuración actual a JSON"
+            title={tr(
+              "Exportar configuración actual a JSON",
+              "Export current configuration to JSON",
+            )}
           >
             <Download className="w-3.5 h-3.5" />
-            {batchBusy === "export" ? "Exportando..." : "Exportar"}
+            {batchBusy === "export"
+              ? tr("Exportando...", "Exporting...")
+              : tr("Exportar", "Export")}
           </button>
           <button
             type="button"
             onClick={() => setShowImportPanel((v) => !v)}
             disabled={busy}
             className="btn btn-ghost btn-sm"
-            title="Importar un perfil JSON"
+            title={tr("Importar un perfil JSON", "Import a JSON profile")}
           >
             <Upload className="w-3.5 h-3.5" />
-            Importar
+            {tr("Importar", "Import")}
           </button>
         </div>
       </div>
@@ -800,17 +964,21 @@ export default function Privacy() {
         <div className="card space-y-3">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="card-title">Importar perfil de privacidad</h2>
+              <h2 className="card-title">
+                {tr("Importar perfil de privacidad", "Import privacy profile")}
+              </h2>
               <p className="card-description">
-                Carga un archivo JSON exportado por Pulcro Suite o pega su
-                contenido aquí.
+                {tr(
+                  "Carga un archivo JSON exportado por Pulcro Suite o pega su contenido aquí.",
+                  "Load a JSON file exported by Pulcro Suite or paste its contents here.",
+                )}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setShowImportPanel(false)}
               className="btn btn-ghost btn-sm"
-              aria-label="Cerrar panel de importación"
+              aria-label={tr("Cerrar panel de importación", "Close import panel")}
             >
               <X className="w-4 h-4" />
             </button>
@@ -830,7 +998,7 @@ export default function Privacy() {
               className="btn btn-secondary btn-sm"
             >
               <Upload className="w-3.5 h-3.5" />
-              Seleccionar archivo .json
+              {tr("Seleccionar archivo .json", "Choose .json file")}
             </button>
           </div>
 
@@ -851,7 +1019,7 @@ export default function Privacy() {
               }}
               className="btn btn-ghost btn-sm"
             >
-              Cancelar
+              {tr("Cancelar", "Cancel")}
             </button>
             <button
               type="button"
@@ -859,7 +1027,9 @@ export default function Privacy() {
               disabled={busy || !importJson.trim()}
               className="btn btn-primary btn-sm"
             >
-              {batchBusy === "import" ? "Importando..." : "Aplicar perfil JSON"}
+              {batchBusy === "import"
+                ? tr("Importando...", "Importing...")
+                : tr("Aplicar perfil JSON", "Apply JSON profile")}
             </button>
           </div>
         </div>
@@ -885,15 +1055,19 @@ export default function Privacy() {
                   className="text-sm font-semibold"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  Windows Update o el sistema revirtió {driftedCount} ajuste
-                  {driftedCount === 1 ? "" : "s"}
+                  {tr(
+                    `Windows Update o el sistema revirtió ${driftedCount} ajuste${driftedCount === 1 ? "" : "s"}`,
+                    `Windows Update or the system reverted ${driftedCount} setting${driftedCount === 1 ? "" : "s"}`,
+                  )}
                 </p>
                 <p
                   className="text-xs mt-0.5"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  Estos ajustes estaban protegidos pero volvieron a su valor
-                  predeterminado.
+                  {tr(
+                    "Estos ajustes estaban protegidos pero volvieron a su valor predeterminado.",
+                    "These settings were protected but returned to their default value.",
+                  )}
                 </p>
               </div>
             </div>
@@ -911,7 +1085,9 @@ export default function Privacy() {
               <RefreshCw
                 className={`w-3.5 h-3.5 ${batchBusy === "drift" ? "animate-spin-gpu" : ""}`}
               />
-              {batchBusy === "drift" ? "Aplicando..." : "Volver a aplicar"}
+              {batchBusy === "drift"
+                ? tr("Aplicando...", "Applying...")
+                : tr("Volver a aplicar", "Reapply")}
             </button>
           </div>
 
@@ -926,11 +1102,14 @@ export default function Privacy() {
                     borderColor: "var(--border-color)",
                     color: "var(--text-primary)",
                   }}
-                  title={`${item.group} · Aplicado: ${formatTimestamp(item.applied_at)}`}
+                  title={tr(
+                    `${item.group} · Aplicado: ${formatTimestamp(item.applied_at, locale)}`,
+                    `${item.group} · Applied: ${formatTimestamp(item.applied_at, locale)}`,
+                  )}
                 >
                   <span>{item.title}</span>
                   <span className={getRiskBadgeClass(item.risk)}>
-                    {item.risk}
+                    {riskShort(item.risk)}
                   </span>
                 </span>
               ))}
@@ -958,24 +1137,32 @@ export default function Privacy() {
               className="text-lg font-semibold"
               style={{ color: "var(--text-primary)" }}
             >
-              {active} de {total} protecciones activas
+              {tr(
+                `${active} de ${total} protecciones activas`,
+                `${active} of ${total} protections active`,
+              )}
             </span>
             {backupCount > 0 && (
               <span className="badge badge-blue">
-                {backupCount} respaldada{backupCount === 1 ? "" : "s"}
+                {tr(
+                  `${backupCount} respaldada${backupCount === 1 ? "" : "s"}`,
+                  `${backupCount} backed up`,
+                )}
               </span>
             )}
           </div>
           <p className="card-description">
-            Algunas claves HKLM y servicios (DiagTrack, dmwappushservice)
-            requieren ejecutar Pulcro Suite como administrador.
+            {tr(
+              "Algunas claves HKLM y servicios (DiagTrack, dmwappushservice) requieren ejecutar Pulcro Suite como administrador.",
+              "Some HKLM keys and services (DiagTrack, dmwappushservice) require running Pulcro Suite as administrator.",
+            )}
           </p>
         </div>
 
         <div className="w-full sm:w-56 space-y-1.5">
           <div className="flex justify-between text-xs font-medium">
             <span style={{ color: "var(--text-secondary)" }}>
-              Nivel de privacidad
+              {tr("Nivel de privacidad", "Privacy level")}
             </span>
             <span style={{ color: "var(--accent-emerald)" }}>
               {progressPct}%
@@ -1019,14 +1206,19 @@ export default function Privacy() {
               className="w-4 h-4"
               style={{ color: "var(--accent-blue)" }}
             />
-            <span className="card-title !m-0">Informe antes y después</span>
+            <span className="card-title !m-0">
+              {tr("Informe antes y después", "Before & after report")}
+            </span>
             <span
               className="text-xs"
               style={{ color: "var(--text-muted)" }}
             >
               {impactReport?.baseline
-                ? `Base: ${impactReport.baseline.label} (${formatTimestamp(impactReport.baseline.timestamp)})`
-                : "Sin línea base"}
+                ? tr(
+                    `Base: ${impactReport.baseline.label} (${formatTimestamp(impactReport.baseline.timestamp, locale)})`,
+                    `Baseline: ${impactReport.baseline.label} (${formatTimestamp(impactReport.baseline.timestamp, locale)})`,
+                  )
+                : tr("Sin línea base", "No baseline")}
             </span>
           </button>
 
@@ -1038,7 +1230,9 @@ export default function Privacy() {
               className="btn btn-secondary btn-sm"
             >
               <Camera className="w-3.5 h-3.5" />
-              {capturingBaseline ? "Capturando..." : "Capturar línea base"}
+              {capturingBaseline
+                ? tr("Capturando...", "Capturing...")
+                : tr("Capturar línea base", "Capture baseline")}
             </button>
             <button
               type="button"
@@ -1049,7 +1243,7 @@ export default function Privacy() {
               <RefreshCw
                 className={`w-3.5 h-3.5 ${measuringImpact ? "animate-spin-gpu" : ""}`}
               />
-              Medir ahora
+              {tr("Medir ahora", "Measure now")}
             </button>
           </div>
         </div>
@@ -1090,43 +1284,46 @@ export default function Privacy() {
 
               const metrics = [
                 {
-                  label: "RAM usada",
+                  label: tr("RAM usada", "Used RAM"),
                   value: current
                     ? formatMbToGb(current.ram_used_mb)
                     : "—",
                   sub: current
-                    ? `de ${formatMbToGb(current.ram_total_mb)}`
+                    ? tr(
+                        `de ${formatMbToGb(current.ram_total_mb)}`,
+                        `of ${formatMbToGb(current.ram_total_mb)}`,
+                      )
                     : "",
                   delta: ramDelta,
                 },
                 {
-                  label: "Procesos",
+                  label: tr("Procesos", "Processes"),
                   value: current ? String(current.process_count) : "—",
-                  sub: "activos",
+                  sub: tr("activos", "active"),
                   delta: procDelta,
                 },
                 {
-                  label: "Arranque activo",
+                  label: tr("Arranque activo", "Active startup"),
                   value: current
                     ? String(current.startup_enabled_count)
                     : "—",
-                  sub: "elementos",
+                  sub: tr("elementos", "items"),
                   delta: startupDelta,
                 },
                 {
-                  label: "Espacio libre",
+                  label: tr("Espacio libre", "Free space"),
                   value: current
                     ? formatBytesToGb(current.disk_free_bytes)
                     : "—",
-                  sub: "en disco",
+                  sub: tr("en disco", "on disk"),
                   delta: diskDelta,
                 },
                 {
-                  label: "Protecciones activas",
+                  label: tr("Protecciones activas", "Active protections"),
                   value: current
                     ? `${current.privacy_active}/${current.privacy_total}`
                     : `${active}/${total}`,
-                  sub: "privacidad",
+                  sub: tr("privacidad", "privacy"),
                   delta: privacyDelta,
                 },
               ];
@@ -1163,7 +1360,7 @@ export default function Privacy() {
                       </span>
                     ) : (
                       <span style={{ color: "var(--text-muted)" }}>
-                        Sin línea base
+                        {tr("Sin línea base", "No baseline")}
                       </span>
                     )}
                   </div>
@@ -1220,7 +1417,7 @@ export default function Privacy() {
               onClick={() => setFeedback(null)}
               className="bg-transparent border-0 p-0.5 cursor-pointer opacity-75 hover:opacity-100"
               style={{ color: "inherit" }}
-              aria-label="Cerrar notificación"
+              aria-label={tr("Cerrar notificación", "Dismiss notification")}
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -1256,7 +1453,10 @@ export default function Privacy() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar por nombre, descripción, grupo, clave de registro o servicio..."
+              placeholder={tr(
+                "Buscar por nombre, descripción, grupo, clave de registro o servicio...",
+                "Search by name, description, group, registry key or service...",
+              )}
               className="input !pl-9 !pr-8"
             />
             {searchQuery && (
@@ -1265,7 +1465,7 @@ export default function Privacy() {
                 onClick={() => setSearchQuery("")}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 bg-transparent border-0 p-0.5 cursor-pointer"
                 style={{ color: "var(--text-muted)" }}
-                aria-label="Limpiar búsqueda"
+                aria-label={tr("Limpiar búsqueda", "Clear search")}
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -1276,12 +1476,12 @@ export default function Privacy() {
             value={riskFilter}
             onChange={(e) => setRiskFilter(e.target.value as RiskFilter)}
             className="select md:w-52"
-            aria-label="Filtrar por nivel de riesgo"
+            aria-label={tr("Filtrar por nivel de riesgo", "Filter by risk level")}
           >
-            <option value="all">Todos los riesgos</option>
-            <option value="bajo">Bajo</option>
-            <option value="medio">Medio</option>
-            <option value="alto">Alto</option>
+            <option value="all">{tr("Todos los riesgos", "All risks")}</option>
+            <option value="bajo">{tr("Bajo", "Low")}</option>
+            <option value="medio">{tr("Medio", "Medium")}</option>
+            <option value="alto">{tr("Alto", "High")}</option>
           </select>
         </div>
 
@@ -1309,7 +1509,7 @@ export default function Privacy() {
                       }
                 }
               >
-                {opt.label}
+                {filterLabel(opt.key)}
                 <span
                   className="text-[10.5px] opacity-80 tabular-nums"
                   style={{ color: isActive ? "inherit" : "var(--text-muted)" }}
@@ -1328,12 +1528,18 @@ export default function Privacy() {
           className="text-center py-12 text-sm"
           style={{ color: "var(--text-secondary)" }}
         >
-          Analizando registro y servicios de Windows...
+          {tr(
+            "Analizando registro y servicios de Windows...",
+            "Analyzing Windows registry and services...",
+          )}
         </div>
       ) : !summary ? (
         <div className="card p-8 text-center space-y-3">
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            No se pudo cargar el estado de privacidad.
+            {tr(
+              "No se pudo cargar el estado de privacidad.",
+              "Could not load privacy status.",
+            )}
           </p>
           <button
             type="button"
@@ -1341,13 +1547,16 @@ export default function Privacy() {
             className="btn btn-secondary btn-sm"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            Reintentar
+            {tr("Reintentar", "Retry")}
           </button>
         </div>
       ) : grouped.size === 0 ? (
         <div className="card p-8 text-center space-y-2">
           <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-            No hay ajustes que coincidan con los filtros actuales.
+            {tr(
+              "No hay ajustes que coincidan con los filtros actuales.",
+              "No settings match the current filters.",
+            )}
           </p>
           <button
             type="button"
@@ -1358,7 +1567,7 @@ export default function Privacy() {
             }}
             className="btn btn-secondary btn-sm"
           >
-            Limpiar filtros
+            {tr("Limpiar filtros", "Clear filters")}
           </button>
         </div>
       ) : (
@@ -1394,7 +1603,10 @@ export default function Privacy() {
                       color: "var(--text-secondary)",
                     }}
                   >
-                    {groupActive}/{items.length} activas
+                    {tr(
+                      `${groupActive}/${items.length} activas`,
+                      `${groupActive}/${items.length} active`,
+                    )}
                   </span>
                 </div>
 
@@ -1405,7 +1617,7 @@ export default function Privacy() {
                   {items.map((item) => {
                     const isExpanded = expandedIds.has(item.id);
                     const isRowBusy = busy || busyId === item.id;
-                    const buildNote = getBuildCompatibilityText(item);
+                    const buildNote = buildCompatibilityText(item);
 
                     return (
                       <div
@@ -1427,33 +1639,33 @@ export default function Privacy() {
                               </span>
                               {item.recommended && (
                                 <span className="badge badge-emerald">
-                                  Recomendado
+                                  {tr("Recomendado", "Recommended")}
                                 </span>
                               )}
                               <span className={getRiskBadgeClass(item.risk)}>
-                                {getRiskLabel(item.risk)}
+                                {riskLabel(item.risk)}
                               </span>
                               <span className="badge">
                                 {item.target_type === "service" ? (
                                   <>
                                     <Server className="w-2.5 h-2.5" />
-                                    Servicio
+                                    {tr("Servicio", "Service")}
                                   </>
                                 ) : (
                                   <>
                                     <KeyRound className="w-2.5 h-2.5" />
-                                    Registro
+                                    {tr("Registro", "Registry")}
                                   </>
                                 )}
                               </span>
                               {item.has_backup && (
                                 <span className="badge badge-blue">
-                                  Respaldado
+                                  {tr("Respaldado", "Backed up")}
                                 </span>
                               )}
                               {item.reverted && (
                                 <span className="badge badge-amber">
-                                  Revertido
+                                  {tr("Revertido", "Reverted")}
                                 </span>
                               )}
                               {!item.supported && (
@@ -1461,7 +1673,7 @@ export default function Privacy() {
                                   className="badge badge-violet"
                                   title={buildNote}
                                 >
-                                  No compatible
+                                  {tr("No compatible", "Not supported")}
                                 </span>
                               )}
                             </div>
@@ -1485,7 +1697,7 @@ export default function Privacy() {
                               ) : (
                                 <ChevronRight className="w-3.5 h-3.5" />
                               )}
-                              Vista previa
+                              {tr("Vista previa", "Preview")}
                             </button>
                           </div>
 
@@ -1498,10 +1710,13 @@ export default function Privacy() {
                             onClick={() => handleToggle(item)}
                             title={
                               !item.supported
-                                ? `No compatible con esta compilación de Windows (${buildNote})`
+                                ? tr(
+                                    `No compatible con esta compilación de Windows (${buildNote})`,
+                                    `Not supported on this Windows build (${buildNote})`,
+                                  )
                                 : item.enabled
-                                  ? "Desactivar protección"
-                                  : "Activar protección"
+                                  ? tr("Desactivar protección", "Disable protection")
+                                  : tr("Activar protección", "Enable protection")
                             }
                             className="relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed mt-0.5"
                             style={{
@@ -1532,8 +1747,8 @@ export default function Privacy() {
                                 style={{ color: "var(--text-muted)" }}
                               >
                                 {item.preview.kind === "service"
-                                  ? "Servicio de Windows"
-                                  : "Clave de registro"}
+                                  ? tr("Servicio de Windows", "Windows service")
+                                  : tr("Clave de registro", "Registry key")}
                               </div>
                               <code
                                 className="font-mono text-[11.5px] break-all"
@@ -1551,7 +1766,7 @@ export default function Privacy() {
                                 className="text-[10.5px] uppercase tracking-wider font-semibold"
                                 style={{ color: "var(--text-muted)" }}
                               >
-                                Valor protegido
+                                {tr("Valor protegido", "Protected value")}
                               </div>
                               <code
                                 className="font-mono text-[11.5px]"
@@ -1566,7 +1781,7 @@ export default function Privacy() {
                                 className="text-[10.5px] uppercase tracking-wider font-semibold"
                                 style={{ color: "var(--text-muted)" }}
                               >
-                                Valor predeterminado
+                                {tr("Valor predeterminado", "Default value")}
                               </div>
                               <code
                                 className="font-mono text-[11.5px]"
@@ -1581,12 +1796,18 @@ export default function Privacy() {
                                 className="text-[10.5px] uppercase tracking-wider font-semibold"
                                 style={{ color: "var(--text-muted)" }}
                               >
-                                Compatibilidad de compilación
+                                {tr(
+                                  "Compatibilidad de compilación",
+                                  "Build compatibility",
+                                )}
                               </div>
                               <span style={{ color: "var(--text-secondary)" }}>
                                 {buildNote}
                                 {summary.windows_build
-                                  ? ` (sistema actual: ${summary.windows_build})`
+                                  ? tr(
+                                      ` (sistema actual: ${summary.windows_build})`,
+                                      ` (current system: ${summary.windows_build})`,
+                                    )
                                   : ""}
                               </span>
                             </div>

@@ -15,6 +15,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import { AppConfig, HooksStatus, KeyboardMapping } from "../types/ipc";
+import { useI18n } from "../i18n";
 
 interface KeyboardProps {
   config: AppConfig;
@@ -77,6 +78,7 @@ function getActionIcon(action: string) {
 }
 
 export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
+  const { tr } = useI18n();
   const [status, setStatus] = useState<HooksStatus>({
     hook_running: false,
     launcher_hook_enabled: config.launcher_hook_enabled,
@@ -123,6 +125,35 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
     }
   }, []);
 
+  const actionLabel = (action: string, fallback?: string): string => {
+    switch (action) {
+      case "brightness_down":
+        return tr("Bajar brillo", "Brightness down");
+      case "brightness_up":
+        return tr("Subir brillo", "Brightness up");
+      case "search":
+        return tr("Buscar (Win+S)", "Search (Win+S)");
+      case "screenshot":
+        return tr("Captura de pantalla", "Screenshot");
+      case "prev":
+        return tr("Pista anterior", "Previous track");
+      case "play_pause":
+        return tr("Reproducir / Pausar", "Play / Pause");
+      case "next":
+        return tr("Siguiente pista", "Next track");
+      case "mute":
+        return tr("Silenciar", "Mute");
+      case "vol_down":
+        return tr("Bajar volumen", "Volume down");
+      case "vol_up":
+        return tr("Subir volumen", "Volume up");
+      case "none":
+        return tr("Sin acción (normal)", "No action (normal)");
+      default:
+        return fallback ?? action;
+    }
+  };
+
   const handleToggleGlobal = async () => {
     const next = !status.fn_remap_enabled;
     try {
@@ -131,11 +162,22 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
       onUpdateConfig({ fn_remap_enabled: next });
       notify(
         next
-          ? "Remapeo multimedia F1-F12 activado"
-          : "Teclas F1-F12 restauradas al modo normal",
+          ? tr(
+              "Remapeo multimedia F1-F12 activado",
+              "F1-F12 media remapping enabled",
+            )
+          : tr(
+              "Teclas F1-F12 restauradas al modo normal",
+              "F1-F12 keys restored to normal mode",
+            ),
       );
     } catch (err) {
-      notify(`Error al cambiar remapeo: ${String(err)}`);
+      notify(
+        tr(
+          `Error al cambiar remapeo: ${String(err)}`,
+          `Error changing remapping: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -167,7 +209,12 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
     const fresh = DEFAULT_MAPPINGS.map((m) => ({ ...m }));
     await Promise.resolve(onUpdateConfig({ keyboard_mappings: fresh }));
     await syncBackend(status.fn_remap_enabled);
-    notify("Asignaciones F1-F12 restauradas a los valores predeterminados");
+    notify(
+      tr(
+        "Asignaciones F1-F12 restauradas a los valores predeterminados",
+        "F1-F12 assignments restored to defaults",
+      ),
+    );
   };
 
   return (
@@ -176,10 +223,13 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
       <div className="flex flex-wrap items-center justify-between gap-4 mb-5">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">
-            Teclado multimedia (F1–F12)
+            {tr("Teclado multimedia (F1–F12)", "Media Keyboard (F1–F12)")}
           </h1>
           <p className="text-sm opacity-70">
-            Remapea las teclas de función sin modificadores a controles rápidos estilo macOS.
+            {tr(
+              "Remapea las teclas de función sin modificadores a controles rápidos estilo macOS.",
+              "Remap unmodified function keys to macOS-style quick controls.",
+            )}
           </p>
         </div>
 
@@ -194,7 +244,7 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
             }}
           >
             <RotateCcw size={15} />
-            <span>Restaurar predeterminados</span>
+            <span>{tr("Restaurar predeterminados", "Restore defaults")}</span>
           </button>
 
           <button
@@ -216,7 +266,7 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
                 backgroundColor: status.fn_remap_enabled ? "#10b981" : "#9ca3af",
               }}
             />
-            <span>Remapeo F1–F12</span>
+            <span>{tr("Remapeo F1–F12", "F1–F12 Remap")}</span>
             <span
               className="text-xs px-1.5 py-0.5 rounded-md font-semibold"
               style={{
@@ -242,13 +292,21 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
       >
         <Info size={16} className="shrink-0 mt-0.5 text-blue-500" />
         <div className="opacity-85">
-          <strong>Hook aislado y seguro:</strong> el controlador{" "}
-          <code>WH_KEYBOARD_LL</code> se ejecuta en un hilo dedicado sin asignaciones de
-          memoria. Las combinaciones con modificadores (<code>Alt+F4</code>,{" "}
-          <code>Ctrl+F5</code>, <code>Shift+F10</code>, etc.) siempre se entregan a Windows
-          normalmente. Estado del hilo:{" "}
+          <strong>{tr("Hook aislado y seguro:", "Isolated & safe hook:")}</strong>{" "}
+          {tr("el controlador", "the")} <code>WH_KEYBOARD_LL</code>{" "}
+          {tr(
+            "se ejecuta en un hilo dedicado sin asignaciones de memoria. Las combinaciones con modificadores (",
+            "handler runs on a dedicated thread with zero heap allocations. Modifier shortcuts (",
+          )}
+          <code>Alt+F4</code>, <code>Ctrl+F5</code>, <code>Shift+F10</code>
+          {tr(
+            ", etc.) siempre se entregan a Windows normalmente. Estado del hilo:",
+            ", etc.) are always passed through to Windows normally. Thread status:",
+          )}{" "}
           <span className="font-semibold">
-            {status.hook_running ? "activo" : "inactivo"}
+            {status.hook_running
+              ? tr("activo", "active")
+              : tr("inactivo", "inactive")}
           </span>
           .
         </div>
@@ -268,10 +326,10 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
               className="text-left text-xs uppercase tracking-wider opacity-65 border-b"
               style={{ borderColor: "var(--border-color, rgba(128,128,128,0.18))" }}
             >
-              <th className="py-3 px-4 w-24">Tecla</th>
-              <th className="py-3 px-4">Acción asignada</th>
-              <th className="py-3 px-4 hidden sm:table-cell">Descripción</th>
-              <th className="py-3 px-4 text-right w-28">Activa</th>
+              <th className="py-3 px-4 w-24">{tr("Tecla", "Key")}</th>
+              <th className="py-3 px-4">{tr("Acción asignada", "Assigned action")}</th>
+              <th className="py-3 px-4 hidden sm:table-cell">{tr("Descripción", "Description")}</th>
+              <th className="py-3 px-4 text-right w-28">{tr("Activa", "Active")}</th>
             </tr>
           </thead>
           <tbody>
@@ -317,17 +375,20 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
                             value={opt.value}
                             style={{ color: "#111827", backgroundColor: "#ffffff" }}
                           >
-                            {opt.label}
+                            {actionLabel(opt.value, opt.label)}
                           </option>
                         ))}
                       </select>
                     </div>
                   </td>
                   <td className="py-2.5 px-4 text-xs opacity-75 hidden sm:table-cell">
-                    {item.label}
+                    {actionLabel(item.action, item.label)}
                     {isBright && (
                       <span className="ml-2 opacity-60">
-                        (requiere soporte de monitor compatible)
+                        {tr(
+                          "(requiere soporte de monitor compatible)",
+                          "(requires compatible monitor support)",
+                        )}
                       </span>
                     )}
                   </td>
@@ -341,7 +402,10 @@ export default function Keyboard({ config, onUpdateConfig }: KeyboardProps) {
                           ? "#3b82f6"
                           : "rgba(128,128,128,0.32)",
                       }}
-                      aria-label={`Activar o desactivar ${item.fkey}`}
+                      aria-label={tr(
+                        `Activar o desactivar ${item.fkey}`,
+                        `Enable or disable ${item.fkey}`,
+                      )}
                     >
                       <span
                         className="inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform"

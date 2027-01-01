@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { CleanerCategory, CleanerResult } from "../types/ipc";
+import { useI18n } from "../i18n";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -57,6 +58,7 @@ function getCategoryIcon(id: string) {
 type Preset = "recommended" | "all" | "none" | "custom";
 
 export default function Cleaner() {
+  const { tr } = useI18n();
   const [categories, setCategories] = useState<CleanerCategory[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [preset, setPreset] = useState<Preset>("recommended");
@@ -155,10 +157,12 @@ export default function Cleaner() {
     <div className="animate-fade-in" style={{ maxWidth: 1080, margin: "0 auto" }}>
       <div className="view-header">
         <div>
-          <h1 className="view-title">Limpieza de sistema</h1>
+          <h1 className="view-title">{tr("Limpieza de sistema", "System Cleanup")}</h1>
           <p className="view-subtitle">
-            Elimina cachés y temporales seguros. No toca contraseñas, marcadores
-            ni documentos personales.
+            {tr(
+              "Elimina cachés y temporales seguros. No toca contraseñas, marcadores ni documentos personales.",
+              "Removes safe caches and temporary files. Does not touch passwords, bookmarks, or personal documents.",
+            )}
           </p>
         </div>
 
@@ -173,7 +177,11 @@ export default function Cleaner() {
             ) : (
               <Search size={16} />
             )}
-            {scanning ? "Analizando..." : hasScanned ? "Reanalizar" : "Analizar"}
+            {scanning
+              ? tr("Analizando...", "Scanning...")
+              : hasScanned
+                ? tr("Reanalizar", "Rescan")
+                : tr("Analizar", "Scan")}
           </button>
 
           <button
@@ -187,8 +195,11 @@ export default function Cleaner() {
               <Trash2 size={16} />
             )}
             {cleaning
-              ? "Limpiando..."
-              : `Limpiar (${formatBytes(selectedBytes)})`}
+              ? tr("Limpiando...", "Cleaning...")
+              : tr(
+                  `Limpiar (${formatBytes(selectedBytes)})`,
+                  `Clean (${formatBytes(selectedBytes)})`,
+                )}
           </button>
         </div>
       </div>
@@ -240,7 +251,10 @@ export default function Cleaner() {
                   color: "var(--text-primary)",
                 }}
               >
-                Limpieza completada: {formatBytes(result.freed_bytes)} liberados
+                {tr(
+                  `Limpieza completada: ${formatBytes(result.freed_bytes)} liberados`,
+                  `Cleanup complete: ${formatBytes(result.freed_bytes)} freed`,
+                )}
               </div>
               <div
                 style={{
@@ -249,9 +263,10 @@ export default function Cleaner() {
                   marginTop: 2,
                 }}
               >
-                {result.deleted_files.toLocaleString("es-ES")} archivos
-                eliminados · {result.skipped_files.toLocaleString("es-ES")}{" "}
-                omitidos por estar en uso o protegidos.
+                {tr(
+                  `${result.deleted_files.toLocaleString("es-ES")} archivos eliminados · ${result.skipped_files.toLocaleString("es-ES")} omitidos por estar en uso o protegidos.`,
+                  `${result.deleted_files.toLocaleString("en-US")} files deleted · ${result.skipped_files.toLocaleString("en-US")} skipped (in use or protected).`,
+                )}
               </div>
               {result.errors.length > 0 && (
                 <div
@@ -261,7 +276,7 @@ export default function Cleaner() {
                     marginTop: 6,
                   }}
                 >
-                  Avisos: {result.errors.join(" · ")}
+                  {tr("Avisos", "Warnings")}: {result.errors.join(" · ")}
                 </div>
               )}
             </div>
@@ -270,7 +285,7 @@ export default function Cleaner() {
             className="btn btn-ghost btn-sm"
             onClick={() => setResult(null)}
           >
-            Ocultar
+            {tr("Ocultar", "Hide")}
           </button>
         </div>
       )}
@@ -294,11 +309,17 @@ export default function Cleaner() {
               />
               <span style={{ fontWeight: 550, fontSize: 13.5 }}>
                 {scanning
-                  ? "Analizando carpetas temporales y cachés en paralelo..."
-                  : "Eliminando archivos seleccionados de forma segura..."}
+                  ? tr(
+                      "Analizando carpetas temporales y cachés en paralelo...",
+                      "Scanning temporary folders and caches in parallel...",
+                    )
+                  : tr(
+                      "Eliminando archivos seleccionados de forma segura...",
+                      "Safely removing selected files...",
+                    )}
               </span>
             </div>
-            <span className="badge badge-blue">En curso</span>
+            <span className="badge badge-blue">{tr("En curso", "In progress")}</span>
           </div>
           <div
             style={{
@@ -358,7 +379,7 @@ export default function Cleaner() {
                 color: "var(--text-primary)",
               }}
             >
-              Recupera espacio sin riesgos
+              {tr("Recupera espacio sin riesgos", "Reclaim space safely")}
             </h2>
             <p
               style={{
@@ -368,16 +389,19 @@ export default function Cleaner() {
                 margin: 0,
               }}
             >
-              Pulcro analiza archivos temporales, papelera, miniaturas, volcados
-              de errores y cachés de navegadores, aplicaciones y desarrollo en
-              paralelo.
+              {tr(
+                "Pulcro analiza archivos temporales, papelera, miniaturas, volcados de errores y cachés de navegadores, aplicaciones y desarrollo en paralelo.",
+                "Pulcro scans temporary files, recycle bin, thumbnails, crash dumps, and browser, app, and developer caches in parallel.",
+              )}
             </p>
           </div>
           <div style={{ display: "flex", gap: 8, marginTop: 4 }}>
             <span className="badge badge-emerald">
-              <ShieldCheck size={13} /> 100% local
+              <ShieldCheck size={13} /> {tr("100% local", "100% local")}
             </span>
-            <span className="badge badge-blue">Sin tocar contraseñas</span>
+            <span className="badge badge-blue">
+              {tr("Sin tocar contraseñas", "Never touches passwords")}
+            </span>
           </div>
           <button
             className="btn btn-primary btn-lg"
@@ -385,7 +409,7 @@ export default function Cleaner() {
             onClick={handleScan}
           >
             <Search size={18} />
-            Analizar ahora
+            {tr("Analizar ahora", "Scan now")}
           </button>
         </div>
       )}
@@ -408,7 +432,7 @@ export default function Cleaner() {
             <div style={{ display: "flex", gap: 28, flexWrap: "wrap" }}>
               <div>
                 <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                  Total detectado
+                  {tr("Total detectado", "Total detected")}
                 </div>
                 <div
                   style={{
@@ -422,7 +446,7 @@ export default function Cleaner() {
               </div>
               <div>
                 <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                  Seleccionado para limpiar
+                  {tr("Seleccionado para limpiar", "Selected to clean")}
                 </div>
                 <div
                   style={{
@@ -436,7 +460,7 @@ export default function Cleaner() {
               </div>
               <div>
                 <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                  Archivos seleccionados
+                  {tr("Archivos seleccionados", "Selected files")}
                 </div>
                 <div
                   style={{
@@ -445,14 +469,17 @@ export default function Cleaner() {
                     color: "var(--text-primary)",
                   }}
                 >
-                  {selectedFiles.toLocaleString("es-ES")}
+                  {tr(
+                    selectedFiles.toLocaleString("es-ES"),
+                    selectedFiles.toLocaleString("en-US"),
+                  )}
                 </div>
               </div>
             </div>
 
             <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
               <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Preajuste:
+                {tr("Preajuste:", "Preset:")}
               </span>
               <div className="segmented">
                 <button
@@ -460,21 +487,21 @@ export default function Cleaner() {
                   onClick={() => applyPreset("recommended")}
                   disabled={isBusy}
                 >
-                  Recomendado
+                  {tr("Recomendado", "Recommended")}
                 </button>
                 <button
                   className={`segmented-item ${preset === "all" ? "active" : ""}`}
                   onClick={() => applyPreset("all")}
                   disabled={isBusy}
                 >
-                  Todo
+                  {tr("Todo", "All")}
                 </button>
                 <button
                   className={`segmented-item ${preset === "none" ? "active" : ""}`}
                   onClick={() => applyPreset("none")}
                   disabled={isBusy}
                 >
-                  Nada
+                  {tr("Nada", "None")}
                 </button>
               </div>
             </div>
@@ -586,15 +613,24 @@ export default function Cleaner() {
                       }}
                     >
                       {cat.recommended ? (
-                        <span className="badge badge-emerald">Recomendado</span>
+                        <span className="badge badge-emerald">
+                          {tr("Recomendado", "Recommended")}
+                        </span>
                       ) : (
-                        <span className="badge badge-amber">Opcional</span>
+                        <span className="badge badge-amber">
+                          {tr("Opcional", "Optional")}
+                        </span>
                       )}
                       <span
                         style={{ fontSize: 11.5, color: "var(--text-muted)" }}
                       >
-                        {cat.file_count.toLocaleString("es-ES")}{" "}
-                        {cat.file_count === 1 ? "elemento" : "elementos"}
+                        {tr(
+                          cat.file_count.toLocaleString("es-ES"),
+                          cat.file_count.toLocaleString("en-US"),
+                        )}{" "}
+                        {cat.file_count === 1
+                          ? tr("elemento", "item")
+                          : tr("elementos", "items")}
                       </span>
                     </div>
                   </div>
@@ -637,7 +673,7 @@ export default function Cleaner() {
                   color: "var(--text-primary)",
                 }}
               >
-                Confirmar limpieza
+                {tr("Confirmar limpieza", "Confirm cleanup")}
               </h3>
             </div>
             <p
@@ -647,11 +683,13 @@ export default function Cleaner() {
                 margin: "12px 0",
               }}
             >
-              Se eliminarán de forma permanente los archivos de{" "}
+              {tr("Se eliminarán de forma permanente los archivos de", "Files will be permanently deleted from")}{" "}
               <strong>{selectedCategories.length}</strong>{" "}
-              {selectedCategories.length === 1 ? "categoría" : "categorías"} (
-              <strong>{formatBytes(selectedBytes)}</strong> aproximados). Los
-              archivos en uso por el sistema se omitirán automáticamente.
+              {selectedCategories.length === 1
+                ? tr("categoría", "category")
+                : tr("categorías", "categories")}{" "}
+              (<strong>{formatBytes(selectedBytes)}</strong>{" "}
+              {tr("aproximados). Los archivos en uso por el sistema se omitirán automáticamente.", "approx.). Files in use by the system will be skipped automatically.")}
             </p>
             <div
               style={{
@@ -678,11 +716,11 @@ export default function Cleaner() {
                 className="btn btn-secondary"
                 onClick={() => setConfirmOpen(false)}
               >
-                Cancelar
+                {tr("Cancelar", "Cancel")}
               </button>
               <button className="btn btn-danger" onClick={handleConfirmClean}>
                 <Trash2 size={15} />
-                Sí, limpiar ahora
+                {tr("Sí, limpiar ahora", "Yes, clean now")}
               </button>
             </div>
           </div>

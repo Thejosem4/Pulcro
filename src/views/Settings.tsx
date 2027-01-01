@@ -15,8 +15,10 @@ import {
   RefreshCw,
   Power,
   Trash2,
+  Globe,
   type LucideIcon,
 } from "lucide-react";
+import { useI18n, type AppLanguage } from "../i18n";
 import type { AppConfig, HooksStatus, ThemeMode } from "../types/ipc";
 
 interface SettingsProps {
@@ -27,37 +29,50 @@ interface SettingsProps {
 
 const THEME_OPTIONS: {
   id: ThemeMode;
-  label: string;
-  description: string;
+  labelEs: string;
+  labelEn: string;
+  descEs: string;
+  descEn: string;
   icon: LucideIcon;
 }[] = [
   {
     id: "system",
-    label: "Sistema",
-    description: "Sigue la preferencia de color de Windows automáticamente.",
+    labelEs: "Sistema",
+    labelEn: "System",
+    descEs: "Sigue la preferencia de color de Windows automáticamente.",
+    descEn: "Automatically follows your Windows color preference.",
     icon: Monitor,
   },
   {
     id: "dark",
-    label: "Oscuro",
-    description: "Superficies oscuras de alto contraste para reducir la fatiga visual.",
+    labelEs: "Oscuro",
+    labelEn: "Dark",
+    descEs: "Superficies oscuras de alto contraste para reducir la fatiga visual.",
+    descEn: "High-contrast dark surfaces to reduce eye strain.",
     icon: Moon,
   },
   {
     id: "light",
-    label: "Claro",
-    description: "Aspecto luminoso y nítido ideal para entornos bien iluminados.",
+    labelEs: "Claro",
+    labelEn: "Light",
+    descEs: "Aspecto luminoso y nítido ideal para entornos bien iluminados.",
+    descEn: "Bright, crisp appearance ideal for well-lit environments.",
     icon: Sun,
   },
 ];
 
-const ACCENT_PRESETS: { name: string; hex: string }[] = [
-  { name: "Azul", hex: "#3b82f6" },
-  { name: "Índigo", hex: "#6366f1" },
-  { name: "Violeta", hex: "#8b5cf6" },
-  { name: "Esmeralda", hex: "#10b981" },
-  { name: "Ámbar", hex: "#f59e0b" },
-  { name: "Rosa", hex: "#ec4899" },
+const ACCENT_PRESETS: { nameEs: string; nameEn: string; hex: string }[] = [
+  { nameEs: "Azul", nameEn: "Blue", hex: "#3b82f6" },
+  { nameEs: "Índigo", nameEn: "Indigo", hex: "#6366f1" },
+  { nameEs: "Violeta", nameEn: "Violet", hex: "#8b5cf6" },
+  { nameEs: "Esmeralda", nameEn: "Emerald", hex: "#10b981" },
+  { nameEs: "Ámbar", nameEn: "Amber", hex: "#f59e0b" },
+  { nameEs: "Rosa", nameEn: "Pink", hex: "#ec4899" },
+];
+
+const LANGUAGE_OPTIONS: { id: AppLanguage; label: string }[] = [
+  { id: "es", label: "Español" },
+  { id: "en", label: "English" },
 ];
 
 export default function Settings({
@@ -65,6 +80,7 @@ export default function Settings({
   isAdmin,
   onUpdateConfig,
 }: SettingsProps) {
+  const { lang, tr } = useI18n();
   const activeAccent = (config.accent_color || "#3b82f6").toLowerCase();
   const [accentPreview, setAccentPreview] = useState(activeAccent);
   const accentTimerRef = useRef<number | null>(null);
@@ -113,7 +129,10 @@ export default function Settings({
       onUpdateConfig({ launcher_usage: {} });
       setHistoryFeedback({
         type: "ok",
-        message: "Historial de frecuentes y recientes borrado correctamente.",
+        message: tr(
+          "Historial de frecuentes y recientes borrado correctamente.",
+          "Frequent and recent history cleared successfully.",
+        ),
       });
     } catch (err) {
       setHistoryFeedback({
@@ -121,7 +140,10 @@ export default function Settings({
         message:
           typeof err === "string"
             ? err
-            : "No se pudo borrar el historial del Launchpad.",
+            : tr(
+                "No se pudo borrar el historial del Launchpad.",
+                "Could not clear Launchpad history.",
+              ),
       });
     } finally {
       setClearingHistory(false);
@@ -145,7 +167,12 @@ export default function Settings({
       setAutostartEnabled(saved);
     } catch (err) {
       setAutostartError(
-        typeof err === "string" ? err : "No se pudo cambiar el inicio automático.",
+        typeof err === "string"
+          ? err
+          : tr(
+              "No se pudo cambiar el inicio automático.",
+              "Could not change automatic startup setting.",
+            ),
       );
     } finally {
       setAutostartBusy(false);
@@ -181,7 +208,10 @@ export default function Settings({
       await invoke("open_config_folder");
       setFolderFeedback({
         type: "ok",
-        message: "Carpeta de configuración abierta en el Explorador.",
+        message: tr(
+          "Carpeta de configuración abierta en el Explorador.",
+          "Configuration folder opened in Explorer.",
+        ),
       });
     } catch (err) {
       setFolderFeedback({
@@ -189,7 +219,10 @@ export default function Settings({
         message:
           typeof err === "string"
             ? err
-            : "No se pudo abrir %APPDATA%\\Pulcro en este entorno.",
+            : tr(
+                "No se pudo abrir %APPDATA%\\Pulcro en este entorno.",
+                "Could not open %APPDATA%\\Pulcro in this environment.",
+              ),
       });
     } finally {
       setOpeningFolder(false);
@@ -200,15 +233,17 @@ export default function Settings({
     <div className="animate-fade-in mx-auto max-w-4xl space-y-5">
       <div className="view-header">
         <div>
-          <h1 className="view-title">Ajustes</h1>
+          <h1 className="view-title">{tr("Ajustes", "Settings")}</h1>
           <p className="view-subtitle">
-            Preferencias de apariencia, almacenamiento local, permisos y estado
-            de los ganchos del sistema.
+            {tr(
+              "Preferencias de apariencia, almacenamiento local, permisos y estado de los ganchos del sistema.",
+              "Appearance preferences, local storage, permissions, and system hook status.",
+            )}
           </p>
         </div>
         <span className="badge badge-emerald">
           <Lock size={12} />
-          Sin telemetría · 100% local
+          {tr("Sin telemetría · 100% local", "No telemetry · 100% local")}
         </span>
       </div>
 
@@ -216,13 +251,15 @@ export default function Settings({
       <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="card-title">Apariencia y tema</h2>
+            <h2 className="card-title">{tr("Apariencia y tema", "Appearance & theme")}</h2>
             <p className="card-description">
-              Elige cómo se muestra Pulcro Suite. Los cambios se aplican al
-              instante y se guardan localmente.
+              {tr(
+                "Elige cómo se muestra Pulcro Suite. Los cambios se aplican al instante y se guardan localmente.",
+                "Choose how Pulcro Suite looks. Changes apply instantly and are saved locally.",
+              )}
             </p>
           </div>
-          <div className="segmented" role="radiogroup" aria-label="Selector de tema">
+          <div className="segmented" role="radiogroup" aria-label={tr("Selector de tema", "Theme selector")}>
             {THEME_OPTIONS.map((opt) => {
               const Icon = opt.icon;
               const active = config.theme === opt.id;
@@ -236,7 +273,7 @@ export default function Settings({
                   onClick={() => onUpdateConfig({ theme: opt.id })}
                 >
                   <Icon size={14} />
-                  <span>{opt.label}</span>
+                  <span>{tr(opt.labelEs, opt.labelEn)}</span>
                 </button>
               );
             })}
@@ -276,20 +313,20 @@ export default function Settings({
                     <Icon size={15} />
                   </span>
                   {active && (
-                    <span className="badge badge-blue">Activo</span>
+                    <span className="badge badge-blue">{tr("Activo", "Active")}</span>
                   )}
                 </div>
                 <div
                   className="text-sm font-semibold"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  {opt.label}
+                  {tr(opt.labelEs, opt.labelEn)}
                 </div>
                 <div
                   className="text-xs leading-snug"
                   style={{ color: "var(--text-secondary)" }}
                 >
-                  {opt.description}
+                  {tr(opt.descEs, opt.descEn)}
                 </div>
               </button>
             );
@@ -305,16 +342,20 @@ export default function Settings({
               className="text-sm font-semibold"
               style={{ color: "var(--text-primary)" }}
             >
-              Color de acento
+              {tr("Color de acento", "Accent color")}
             </h3>
             <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-              Se aplica al instante en la ventana principal y en el Launchpad.
+              {tr(
+                "Se aplica al instante en la ventana principal y en el Launchpad.",
+                "Applies instantly to the main window and the Launchpad.",
+              )}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             {ACCENT_PRESETS.map((preset) => {
               const selected = activeAccent === preset.hex.toLowerCase();
+              const presetName = tr(preset.nameEs, preset.nameEn);
               return (
                 <button
                   key={preset.hex}
@@ -339,13 +380,13 @@ export default function Settings({
                       ? "var(--accent-blue)"
                       : "var(--text-secondary)",
                   }}
-                  title={preset.name}
+                  title={presetName}
                 >
                   <span
                     className="h-3.5 w-3.5 rounded-full shrink-0"
                     style={{ backgroundColor: preset.hex }}
                   />
-                  <span>{preset.name}</span>
+                  <span>{presetName}</span>
                 </button>
               );
             })}
@@ -357,7 +398,7 @@ export default function Settings({
                 borderColor: "var(--border-color)",
                 color: "var(--text-primary)",
               }}
-              title="Elegir color personalizado"
+              title={tr("Elegir color personalizado", "Choose custom color")}
             >
               <input
                 type="color"
@@ -375,8 +416,53 @@ export default function Settings({
                 }}
                 className="h-4 w-4 cursor-pointer rounded border-0 bg-transparent p-0"
               />
-              <span>Personalizado</span>
+              <span>{tr("Personalizado", "Custom")}</span>
             </label>
+          </div>
+        </div>
+
+        <div
+          className="pt-3 border-t flex flex-wrap items-center justify-between gap-4"
+          style={{ borderColor: "var(--border-color)" }}
+        >
+          <div className="flex items-center gap-2.5">
+            <Globe size={16} style={{ color: "var(--accent-blue)" }} />
+            <div>
+              <h3
+                className="text-sm font-semibold"
+                style={{ color: "var(--text-primary)" }}
+              >
+                {tr("Idioma", "Language")}
+              </h3>
+              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                {tr(
+                  "Cambia el idioma de la interfaz al instante.",
+                  "Switch the interface language instantly.",
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div
+            className="segmented"
+            role="radiogroup"
+            aria-label={tr("Selector de idioma", "Language selector")}
+          >
+            {LANGUAGE_OPTIONS.map((opt) => {
+              const active = lang === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  className={`segmented-item${active ? " active" : ""}`}
+                  onClick={() => onUpdateConfig({ language: opt.id })}
+                >
+                  <span>{opt.label}</span>
+                </button>
+              );
+            })}
           </div>
         </div>
       </section>
@@ -399,11 +485,12 @@ export default function Settings({
               <Power size={19} />
             </div>
             <div className="min-w-0">
-              <h2 className="card-title">Inicio con Windows</h2>
+              <h2 className="card-title">{tr("Inicio con Windows", "Start with Windows")}</h2>
               <p className="card-description">
-                Inicia Pulcro Suite automáticamente al encender el equipo,
-                minimizado en la bandeja del sistema (0 % CPU en reposo) para
-                mantener activos el Launchpad y los atajos F1–F12.
+                {tr(
+                  "Inicia Pulcro Suite automáticamente al encender el equipo, minimizado en la bandeja del sistema (0 % CPU en reposo) para mantener activos el Launchpad y los atajos F1–F12.",
+                  "Launch Pulcro Suite automatically when your PC starts, minimized to the system tray (0% CPU at idle) to keep the Launchpad and F1–F12 shortcuts active.",
+                )}
               </p>
             </div>
           </div>
@@ -416,7 +503,10 @@ export default function Settings({
             disabled={autostartBusy}
             onClick={handleToggleAutostart}
             className="toggle shrink-0"
-            aria-label="Activar inicio automático con Windows"
+            aria-label={tr(
+              "Activar inicio automático con Windows",
+              "Enable automatic startup with Windows",
+            )}
           />
         </div>
 
@@ -448,14 +538,25 @@ export default function Settings({
               <LayoutGrid size={19} />
             </div>
             <div className="min-w-0">
-              <h2 className="card-title">Historial del Launchpad</h2>
+              <h2 className="card-title">{tr("Historial del Launchpad", "Launchpad history")}</h2>
               <p className="card-description">
-                Elimina el conteo de aperturas y las fechas de uso usadas en las
-                categorías <strong>Frecuentes</strong> y{" "}
-                <strong>Recientes</strong>.
+                {tr(
+                  "Elimina el conteo de aperturas y las fechas de uso usadas en las categorías ",
+                  "Clears open counts and usage timestamps used in the ",
+                )}
+                <strong>{tr("Frecuentes", "Frequent")}</strong>
+                {tr(" y ", " and ")}
+                <strong>{tr("Recientes", "Recent")}</strong>
+                {tr(".", " categories.")}
                 {usageCount > 0
-                  ? ` Actualmente hay ${usageCount} ${usageCount === 1 ? "aplicación registrada" : "aplicaciones registradas"}.`
-                  : " Actualmente no hay historial guardado."}
+                  ? tr(
+                      ` Actualmente hay ${usageCount} ${usageCount === 1 ? "aplicación registrada" : "aplicaciones registradas"}.`,
+                      ` Currently ${usageCount} ${usageCount === 1 ? "application recorded" : "applications recorded"}.`,
+                    )
+                  : tr(
+                      " Actualmente no hay historial guardado.",
+                      " Currently there is no saved history.",
+                    )}
               </p>
             </div>
           </div>
@@ -468,7 +569,9 @@ export default function Settings({
           >
             <Trash2 size={15} />
             <span>
-              {clearingHistory ? "Borrando..." : "Borrar historial"}
+              {clearingHistory
+                ? tr("Borrando...", "Clearing...")
+                : tr("Borrar historial", "Clear history")}
             </span>
           </button>
         </div>
@@ -501,10 +604,12 @@ export default function Settings({
       <section className="card space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="card-title">Configuración local</h2>
+            <h2 className="card-title">{tr("Configuración local", "Local configuration")}</h2>
             <p className="card-description">
-              Todas tus preferencias, reglas de privacidad y mapeos de teclado
-              se almacenan únicamente en tu equipo en{" "}
+              {tr(
+                "Todas tus preferencias, reglas de privacidad y mapeos de teclado se almacenan únicamente en tu equipo en ",
+                "All your preferences, privacy rules, and keyboard mappings are stored solely on your device in ",
+              )}
               <code
                 className="rounded px-1.5 py-0.5 text-xs"
                 style={{
@@ -525,7 +630,9 @@ export default function Settings({
           >
             <FolderOpen size={15} />
             <span>
-              {openingFolder ? "Abriendo..." : "Abrir %APPDATA%\\Pulcro"}
+              {openingFolder
+                ? tr("Abriendo...", "Opening...")
+                : tr("Abrir %APPDATA%\\Pulcro", "Open %APPDATA%\\Pulcro")}
             </span>
           </button>
         </div>
@@ -570,11 +677,17 @@ export default function Settings({
               {isAdmin ? <ShieldCheck size={20} /> : <ShieldAlert size={20} />}
             </div>
             <div>
-              <h2 className="card-title">Permisos de la sesión</h2>
+              <h2 className="card-title">{tr("Permisos de la sesión", "Session permissions")}</h2>
               <p className="card-description">
                 {isAdmin
-                  ? "Pulcro Suite se ejecuta con privilegios de administrador. Todas las operaciones de limpieza, registro y servicios están disponibles."
-                  : "Pulcro Suite se ejecuta como usuario estándar. La mayoría de funciones operan con normalidad; las acciones del sistema requieren elevación."}
+                  ? tr(
+                      "Pulcro Suite se ejecuta con privilegios de administrador. Todas las operaciones de limpieza, registro y servicios están disponibles.",
+                      "Pulcro Suite is running with administrator privileges. All cleaning, registry, and service operations are available.",
+                    )
+                  : tr(
+                      "Pulcro Suite se ejecuta como usuario estándar. La mayoría de funciones operan con normalidad; las acciones del sistema requieren elevación.",
+                      "Pulcro Suite is running as a standard user. Most features work normally; system actions require elevation.",
+                    )}
               </p>
             </div>
           </div>
@@ -582,7 +695,9 @@ export default function Settings({
             <span
               className={`badge ${isAdmin ? "badge-emerald" : "badge-amber"}`}
             >
-              {isAdmin ? "Administrador" : "Usuario estándar"}
+              {isAdmin
+                ? tr("Administrador", "Administrator")
+                : tr("Usuario estándar", "Standard user")}
             </span>
             {!isAdmin && (
               <button
@@ -591,7 +706,7 @@ export default function Settings({
                 className="btn btn-primary btn-sm"
               >
                 <ShieldCheck size={14} />
-                <span>Elevar ahora (UAC)</span>
+                <span>{tr("Elevar ahora (UAC)", "Elevate now (UAC)")}</span>
               </button>
             )}
           </div>
@@ -609,11 +724,13 @@ export default function Settings({
               className="font-semibold"
               style={{ color: "var(--text-primary)" }}
             >
-              Disponible sin elevación
+              {tr("Disponible sin elevación", "Available without elevation")}
             </div>
             <p style={{ color: "var(--text-secondary)", margin: 0 }}>
-              Monitorización en tiempo real, listado de procesos, temporales de
-              usuario, cachés de navegador, inicio HKCU, lanzador y tema.
+              {tr(
+                "Monitorización en tiempo real, listado de procesos, temporales de usuario, cachés de navegador, inicio HKCU, lanzador y tema.",
+                "Real-time monitoring, process list, user temp files, browser caches, HKCU startup, launcher, and theme.",
+              )}
             </p>
           </div>
           <div className="space-y-1 text-xs">
@@ -621,11 +738,13 @@ export default function Settings({
               className="font-semibold"
               style={{ color: "var(--text-primary)" }}
             >
-              Requiere administrador
+              {tr("Requiere administrador", "Requires administrator")}
             </div>
             <p style={{ color: "var(--text-secondary)", margin: 0 }}>
-              Temporales de Windows, caché de actualizaciones, claves HKLM,
-              servicios de telemetría del sistema y liberación agresiva de RAM.
+              {tr(
+                "Temporales de Windows, caché de actualizaciones, claves HKLM, servicios de telemetría del sistema y liberación agresiva de RAM.",
+                "Windows temp files, update cache, HKLM keys, system telemetry services, and aggressive RAM freeing.",
+              )}
             </p>
           </div>
         </div>
@@ -635,9 +754,9 @@ export default function Settings({
       <section className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="card-title">Estado de hooks de teclado</h2>
+            <h2 className="card-title">{tr("Estado de hooks de teclado", "Keyboard hook status")}</h2>
             <p className="card-description">
-              El hook global{" "}
+              {tr("El hook global ", "The global ")}
               <code
                 className="rounded px-1 py-0.5 text-xs"
                 style={{
@@ -647,8 +766,10 @@ export default function Settings({
               >
                 WH_KEYBOARD_LL
               </code>{" "}
-              corre en un hilo dedicado en Rust sin asignaciones de heap en el
-              callback.
+              {tr(
+                "corre en un hilo dedicado en Rust sin asignaciones de heap en el callback.",
+                "hook runs on a dedicated Rust thread with zero heap allocations in the callback.",
+              )}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -657,20 +778,22 @@ export default function Settings({
                 hooksStatus.hook_running ? "badge-emerald" : "badge-amber"
               }`}
             >
-              {hooksStatus.hook_running ? "Hilo activo" : "Inactivo (0% CPU)"}
+              {hooksStatus.hook_running
+                ? tr("Hilo activo", "Thread active")
+                : tr("Inactivo (0% CPU)", "Inactive (0% CPU)")}
             </span>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
               onClick={loadHooksStatus}
               disabled={loadingHooks}
-              aria-label="Actualizar estado de hooks"
+              aria-label={tr("Actualizar estado de hooks", "Refresh hook status")}
             >
               <RefreshCw
                 size={13}
                 className={loadingHooks ? "animate-spin-gpu" : undefined}
               />
-              <span>Actualizar</span>
+              <span>{tr("Actualizar", "Refresh")}</span>
             </button>
           </div>
         </div>
@@ -693,13 +816,13 @@ export default function Settings({
                   className="truncate text-sm font-medium"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  Hook del Lanzador
+                  {tr("Hook del Lanzador", "Launcher hook")}
                 </div>
                 <div
                   className="truncate text-xs"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  Apertura rápida por atajo global
+                  {tr("Apertura rápida por atajo global", "Quick open via global hotkey")}
                 </div>
               </div>
             </div>
@@ -708,7 +831,9 @@ export default function Settings({
                 hooksStatus.launcher_hook_enabled ? "badge-blue" : ""
               }`}
             >
-              {hooksStatus.launcher_hook_enabled ? "Activado" : "Desactivado"}
+              {hooksStatus.launcher_hook_enabled
+                ? tr("Activado", "Enabled")
+                : tr("Desactivado", "Disabled")}
             </span>
           </div>
 
@@ -729,13 +854,13 @@ export default function Settings({
                   className="truncate text-sm font-medium"
                   style={{ color: "var(--text-primary)" }}
                 >
-                  Remapeo de teclas Fn
+                  {tr("Remapeo de teclas Fn", "Fn key remapping")}
                 </div>
                 <div
                   className="truncate text-xs"
                   style={{ color: "var(--text-muted)" }}
                 >
-                  Atajos multimedia en F1–F12
+                  {tr("Atajos multimedia en F1–F12", "Media shortcuts on F1–F12")}
                 </div>
               </div>
             </div>
@@ -744,7 +869,9 @@ export default function Settings({
                 hooksStatus.fn_remap_enabled ? "badge-violet" : ""
               }`}
             >
-              {hooksStatus.fn_remap_enabled ? "Activado" : "Desactivado"}
+              {hooksStatus.fn_remap_enabled
+                ? tr("Activado", "Enabled")
+                : tr("Desactivado", "Disabled")}
             </span>
           </div>
         </div>

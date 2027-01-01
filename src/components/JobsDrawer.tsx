@@ -11,20 +11,24 @@ import {
   XCircle,
 } from "lucide-react";
 import { useJobs } from "../context/JobsContext";
+import { useI18n } from "../i18n";
 import { JobItem } from "../types/ipc";
 
-function statusLabel(job: JobItem): string {
+function statusLabel(
+  job: JobItem,
+  tr: (es: string, en: string) => string,
+): string {
   switch (job.status) {
     case "queued":
-      return "En cola";
+      return tr("En cola", "Queued");
     case "running":
-      return "Ejecutando";
+      return tr("Ejecutando", "Running");
     case "completed":
-      return "Completado";
+      return tr("Completado", "Completed");
     case "failed":
-      return "Error";
+      return tr("Error", "Error");
     case "cancelled":
-      return "Cancelado";
+      return tr("Cancelado", "Cancelled");
   }
 }
 
@@ -44,6 +48,7 @@ function statusColor(job: JobItem): string {
 }
 
 export default function JobsDrawer() {
+  const { tr } = useI18n();
   const {
     snapshot,
     drawerExpanded,
@@ -71,12 +76,15 @@ export default function JobsDrawer() {
           <div className="card max-w-md w-full space-y-4 shadow-2xl">
             <div className="flex items-center gap-2.5 font-semibold text-base">
               <AlertTriangle size={20} style={{ color: "var(--warning)" }} />
-              <span>Hay instalaciones en curso</span>
+              <span>{tr("Hay instalaciones en curso", "Installations in progress")}</span>
             </div>
             <p className="text-sm opacity-80">
-              Actualmente hay <strong>{totalActive}</strong> tarea(s) en segundo
-              plano (en ejecución o en cola). Si sales de Pulcro Suite ahora, se
-              cancelarán.
+              {tr("Actualmente hay ", "There are currently ")}
+              <strong>{totalActive}</strong>
+              {tr(
+                " tarea(s) en segundo plano (en ejecución o en cola). Si sales de Pulcro Suite ahora, se cancelarán.",
+                " background task(s) (running or queued). If you exit Pulcro Suite now, they will be cancelled.",
+              )}
             </p>
             <div className="flex justify-end gap-2">
               <button
@@ -84,14 +92,14 @@ export default function JobsDrawer() {
                 onClick={() => setQuitModalOpen(false)}
                 className="btn btn-secondary text-sm"
               >
-                Seguir en segundo plano
+                {tr("Seguir en segundo plano", "Keep running in background")}
               </button>
               <button
                 type="button"
                 onClick={() => void forceQuitWithCancel()}
                 className="btn btn-danger text-sm"
               >
-                Cancelar tareas y salir
+                {tr("Cancelar tareas y salir", "Cancel tasks and exit")}
               </button>
             </div>
           </div>
@@ -110,7 +118,10 @@ export default function JobsDrawer() {
             borderColor: "var(--border)",
             color: "var(--text-primary)",
           }}
-          title="Expandir gestor de tareas en segundo plano"
+          title={tr(
+            "Expandir gestor de tareas en segundo plano",
+            "Expand background tasks manager",
+          )}
         >
           {totalActive > 0 ? (
             <Loader2
@@ -123,8 +134,14 @@ export default function JobsDrawer() {
           )}
           <span className="text-xs font-medium">
             {totalActive > 0
-              ? `En curso ${active_count}${queued_count > 0 ? ` · En cola ${queued_count}` : ""}`
-              : `${completed_count} completada(s) · ${jobs.length} total`}
+              ? tr(
+                  `En curso ${active_count}${queued_count > 0 ? ` · En cola ${queued_count}` : ""}`,
+                  `Running ${active_count}${queued_count > 0 ? ` · Queued ${queued_count}` : ""}`,
+                )
+              : tr(
+                  `${completed_count} completada(s) · ${jobs.length} total`,
+                  `${completed_count} completed · ${jobs.length} total`,
+                )}
           </span>
           <ChevronUp size={15} className="opacity-70" />
         </button>
@@ -152,7 +169,10 @@ export default function JobsDrawer() {
                 />
               )}
               <span>
-                Tareas en segundo plano ({jobs.length})
+                {tr(
+                  `Tareas en segundo plano (${jobs.length})`,
+                  `Background tasks (${jobs.length})`,
+                )}
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -162,9 +182,12 @@ export default function JobsDrawer() {
                   onClick={() => void cancelAllJobs()}
                   className="btn btn-ghost text-[11px] px-2 py-1"
                   style={{ color: "var(--danger)" }}
-                  title="Cancelar todas las tareas activas"
+                  title={tr(
+                    "Cancelar todas las tareas activas",
+                    "Cancel all active tasks",
+                  )}
                 >
-                  Cancelar todo
+                  {tr("Cancelar todo", "Cancel all")}
                 </button>
               )}
               {jobs.some(
@@ -177,7 +200,7 @@ export default function JobsDrawer() {
                   type="button"
                   onClick={() => void clearFinishedJobs()}
                   className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer"
-                  title="Limpiar finalizadas"
+                  title={tr("Limpiar finalizadas", "Clear finished")}
                 >
                   <Trash2 size={14} />
                 </button>
@@ -186,7 +209,7 @@ export default function JobsDrawer() {
                 type="button"
                 onClick={() => setDrawerExpanded(false)}
                 className="p-1 rounded-lg opacity-75 hover:opacity-100 cursor-pointer"
-                title="Minimizar"
+                title={tr("Minimizar", "Minimize")}
               >
                 <ChevronDown size={15} />
               </button>
@@ -206,13 +229,13 @@ export default function JobsDrawer() {
                         className="font-medium"
                         style={{ color: statusColor(job) }}
                       >
-                        {statusLabel(job)}
+                        {statusLabel(job, tr)}
                       </span>
                       <button
                         type="button"
                         onClick={() => navigateToJobSource(job)}
                         className="p-0.5 rounded opacity-65 hover:opacity-100 cursor-pointer"
-                        title="Ir a su pestaña"
+                        title={tr("Ir a su pestaña", "Go to its tab")}
                       >
                         <ArrowUpRight size={13} />
                       </button>
@@ -222,7 +245,7 @@ export default function JobsDrawer() {
                           onClick={() => void cancelJob(job.id)}
                           className="p-0.5 rounded opacity-75 hover:opacity-100 cursor-pointer"
                           style={{ color: "var(--danger)" }}
-                          title="Cancelar"
+                          title={tr("Cancelar", "Cancel")}
                         >
                           <X size={13} />
                         </button>
@@ -247,7 +270,7 @@ export default function JobsDrawer() {
                       className="text-[11px] font-medium"
                       style={{ color: "var(--warning)" }}
                     >
-                      Requiere reiniciar Windows
+                      {tr("Requiere reiniciar Windows", "Requires Windows restart")}
                     </div>
                   )}
                 </div>

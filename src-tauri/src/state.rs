@@ -32,9 +32,19 @@ fn default_accent_color() -> String {
     "#3b82f6".to_string()
 }
 
+fn default_language() -> String {
+    if option_env!("PULCRO_DEFAULT_LANG") == Some("en") {
+        "en".to_string()
+    } else {
+        "es".to_string()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub theme: String,
+    #[serde(default = "default_language")]
+    pub language: String,
     #[serde(default = "default_accent_color")]
     pub accent_color: String,
     pub launcher_hook_enabled: bool,
@@ -60,6 +70,7 @@ impl Default for AppConfig {
     fn default() -> Self {
         Self {
             theme: "system".to_string(),
+            language: default_language(),
             accent_color: default_accent_color(),
             launcher_hook_enabled: false,
             fn_remap_enabled: false,

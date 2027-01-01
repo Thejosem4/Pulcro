@@ -22,6 +22,7 @@ import {
 } from "../types/ipc";
 import { useJobs } from "../context/JobsContext";
 import AppUpdatesTab from "../components/AppUpdatesTab";
+import { useI18n } from "../i18n";
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 B";
@@ -42,6 +43,7 @@ function formatSizeKb(kb: number): string {
 type AppTab = "win32" | "uwp" | "updates";
 
 export default function Applications() {
+  const { tr } = useI18n();
   const { snapshot, cancelJob } = useJobs();
   const [apps, setApps] = useState<InstalledApp[]>([]);
   const [tab, setTab] = useState<AppTab>("win32");
@@ -187,8 +189,14 @@ export default function Applications() {
       if (manualTrigger) {
         setStatusMsg(
           found.length > 0
-            ? `Se encontraron ${found.length} carpeta(s) residual(es) para "${names[0]}".`
-            : `No se encontraron carpetas residuales para "${names[0]}" en AppData, LocalAppData ni ProgramData.`,
+            ? tr(
+                `Se encontraron ${found.length} carpeta(s) residual(es) para "${names[0]}".`,
+                `Found ${found.length} leftover folder(s) for "${names[0]}".`,
+              )
+            : tr(
+                `No se encontraron carpetas residuales para "${names[0]}" en AppData, LocalAppData ni ProgramData.`,
+                `No leftover folders found for "${names[0]}" in AppData, LocalAppData, or ProgramData.`,
+              ),
         );
         window.setTimeout(() => {
           document
@@ -218,7 +226,10 @@ export default function Applications() {
         uninstallString: target.uninstall_string,
       });
       setStatusMsg(
-        `Desinstalación de "${target.name}" añadida a la cola en segundo plano.`,
+        tr(
+          `Desinstalación de "${target.name}" añadida a la cola en segundo plano.`,
+          `Uninstall of "${target.name}" queued in the background.`,
+        ),
       );
     } catch (err) {
       setError(String(err));
@@ -249,7 +260,10 @@ export default function Applications() {
     setSelectedUwpIds(new Set());
     if (queued > 0) {
       setStatusMsg(
-        `Se encolaron ${queued} desinstalaciones UWP en segundo plano.`,
+        tr(
+          `Se encolaron ${queued} desinstalaciones UWP en segundo plano.`,
+          `Queued ${queued} UWP uninstall(s) in the background.`,
+        ),
       );
     }
   };
@@ -274,12 +288,18 @@ export default function Applications() {
       });
       if (res.deleted_paths.length > 0) {
         setStatusMsg(
-          `Restos eliminados: ${res.deleted_paths.length} carpeta(s) borrada(s), se liberaron ${formatBytes(res.freed_bytes)}.`,
+          tr(
+            `Restos eliminados: ${res.deleted_paths.length} carpeta(s) borrada(s), se liberaron ${formatBytes(res.freed_bytes)}.`,
+            `Leftovers removed: ${res.deleted_paths.length} folder(s) deleted, ${formatBytes(res.freed_bytes)} freed.`,
+          ),
         );
       }
       if (res.failed_paths.length > 0) {
         setError(
-          `No se pudieron eliminar ${res.failed_paths.length} carpeta(s) (en uso o requieren permisos de Administrador): ${res.failed_paths[0]}`,
+          tr(
+            `No se pudieron eliminar ${res.failed_paths.length} carpeta(s) (en uso o requieren permisos de Administrador): ${res.failed_paths[0]}`,
+            `Could not delete ${res.failed_paths.length} folder(s) (in use or require Administrator privileges): ${res.failed_paths[0]}`,
+          ),
         );
       }
     } catch (err) {
@@ -301,10 +321,12 @@ export default function Applications() {
     <div className="animate-fade-in" style={{ maxWidth: 1120, margin: "0 auto" }}>
       <div className="view-header">
         <div>
-          <h1 className="view-title">Aplicaciones</h1>
+          <h1 className="view-title">{tr("Aplicaciones", "Applications")}</h1>
           <p className="view-subtitle">
-            Desinstala programas clásicos (Win32), apps de Windows (UWP) y
-            limpia restos en AppData y ProgramData.
+            {tr(
+              "Desinstala programas clásicos (Win32), apps de Windows (UWP) y limpia restos en AppData y ProgramData.",
+              "Uninstall classic desktop programs (Win32), Windows apps (UWP), and remove leftovers in AppData and ProgramData.",
+            )}
           </p>
         </div>
 
@@ -318,7 +340,7 @@ export default function Applications() {
               size={15}
               className={loading ? "animate-spin-gpu" : undefined}
             />
-            Actualizar
+            {tr("Actualizar", "Refresh")}
           </button>
         </div>
       </div>
@@ -346,7 +368,7 @@ export default function Applications() {
             className="btn btn-ghost btn-sm"
             onClick={() => setError(null)}
           >
-            Cerrar
+            {tr("Cerrar", "Close")}
           </button>
         </div>
       )}
@@ -377,7 +399,7 @@ export default function Applications() {
             className="btn btn-ghost btn-sm"
             onClick={() => setStatusMsg(null)}
           >
-            Cerrar
+            {tr("Cerrar", "Close")}
           </button>
         </div>
       )}
@@ -399,21 +421,21 @@ export default function Applications() {
             onClick={() => setTab("win32")}
           >
             <AppWindow size={15} />
-            Programas clásicos ({win32Apps.length})
+            {tr("Programas clásicos", "Classic programs")} ({win32Apps.length})
           </button>
           <button
             className={`segmented-item ${tab === "uwp" ? "active" : ""}`}
             onClick={() => setTab("uwp")}
           >
             <Package size={15} />
-            Apps Windows UWP ({uwpApps.length})
+            {tr("Apps Windows UWP", "Windows UWP apps")} ({uwpApps.length})
           </button>
           <button
             className={`segmented-item ${tab === "updates" ? "active" : ""}`}
             onClick={() => setTab("updates")}
           >
             <Sparkles size={15} />
-            Actualizaciones
+            {tr("Actualizaciones", "Updates")}
           </button>
         </div>
 
@@ -443,7 +465,10 @@ export default function Applications() {
             <input
               className="input"
               style={{ paddingLeft: 34 }}
-              placeholder="Buscar aplicación o editor..."
+              placeholder={tr(
+                "Buscar aplicación o editor...",
+                "Search app or publisher...",
+              )}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
             />
@@ -455,7 +480,7 @@ export default function Applications() {
               onClick={handleMarkSuggested}
             >
               <Sparkles size={14} style={{ color: "var(--accent-amber)" }} />
-              Marcar sugeridas ({suggestedUwp.length})
+              {tr("Marcar sugeridas", "Select suggested")} ({suggestedUwp.length})
             </button>
           )}
 
@@ -465,7 +490,7 @@ export default function Applications() {
               onClick={() => setConfirmBatchUwp(true)}
             >
               <Trash2 size={14} />
-              Desinstalar ({selectedUwpIds.size})
+              {tr("Desinstalar", "Uninstall")} ({selectedUwpIds.size})
             </button>
           )}
         </div>
@@ -480,11 +505,11 @@ export default function Applications() {
           <thead>
             <tr>
               {tab === "uwp" && <th style={{ width: 42 }}></th>}
-              <th>Aplicación</th>
-              <th>Editor</th>
-              <th>Versión</th>
-              {tab === "win32" && <th>Tamaño</th>}
-              <th style={{ textAlign: "right" }}>Acción</th>
+              <th>{tr("Aplicación", "Application")}</th>
+              <th>{tr("Editor", "Publisher")}</th>
+              <th>{tr("Versión", "Version")}</th>
+              {tab === "win32" && <th>{tr("Tamaño", "Size")}</th>}
+              <th style={{ textAlign: "right" }}>{tr("Acción", "Action")}</th>
             </tr>
           </thead>
           <tbody>
@@ -503,7 +528,10 @@ export default function Applications() {
                     className="animate-spin-gpu"
                     style={{ margin: "0 auto 8px", display: "block" }}
                   />
-                  Cargando aplicaciones instaladas...
+                  {tr(
+                    "Cargando aplicaciones instaladas...",
+                    "Loading installed applications...",
+                  )}
                 </td>
               </tr>
             ) : visibleApps.length === 0 ? (
@@ -516,7 +544,10 @@ export default function Applications() {
                     color: "var(--text-muted)",
                   }}
                 >
-                  No se encontraron aplicaciones con ese filtro.
+                  {tr(
+                    "No se encontraron aplicaciones con ese filtro.",
+                    "No applications found matching that filter.",
+                  )}
                 </td>
               </tr>
             ) : (
@@ -588,7 +619,9 @@ export default function Applications() {
                         )}
                         <span style={{ fontWeight: 550 }}>{app.name}</span>
                         {app.is_bloatware_suggested && (
-                          <span className="badge badge-amber">Sugerida</span>
+                          <span className="badge badge-amber">
+                            {tr("Sugerida", "Suggested")}
+                          </span>
                         )}
                       </div>
                     </td>
@@ -613,7 +646,10 @@ export default function Applications() {
                       >
                         <button
                           className="btn btn-ghost btn-sm"
-                          title="Buscar restos en AppData y ProgramData"
+                          title={tr(
+                            "Buscar restos en AppData y ProgramData",
+                            "Search leftovers in AppData and ProgramData",
+                          )}
                           onClick={() => runLeftoverScan([app.name], true)}
                           disabled={scanningLeftovers}
                         >
@@ -627,17 +663,20 @@ export default function Applications() {
                             >
                               <Loader2 size={12} className="animate-spin-gpu" />
                               {job.status === "queued"
-                                ? "En cola"
-                                : "Desinstalando..."}
+                                ? tr("En cola", "Queued")
+                                : tr("Desinstalando...", "Uninstalling...")}
                             </span>
                             <button
                               className="btn btn-ghost btn-sm"
                               style={{ color: "var(--danger)" }}
                               onClick={() => void cancelJob(job.id)}
-                              title="Cancelar desinstalación"
+                              title={tr(
+                                "Cancelar desinstalación",
+                                "Cancel uninstall",
+                              )}
                             >
                               <X size={13} />
-                              Cancelar
+                              {tr("Cancelar", "Cancel")}
                             </button>
                           </div>
                         ) : (
@@ -648,8 +687,8 @@ export default function Applications() {
                             <Trash2 size={14} />
                             {job?.status === "failed" ||
                             job?.status === "cancelled"
-                              ? "Reintentar"
-                              : "Desinstalar"}
+                              ? tr("Reintentar", "Retry")
+                              : tr("Desinstalar", "Uninstall")}
                           </button>
                         )}
                       </div>
@@ -679,11 +718,16 @@ export default function Applications() {
             <FolderSearch size={20} style={{ color: "var(--accent-blue)" }} />
             <div>
               <h3 className="card-title" style={{ margin: 0 }}>
-                Escáner de restos (AppData / LocalAppData / ProgramData)
+                {tr(
+                  "Escáner de restos (AppData / LocalAppData / ProgramData)",
+                  "Leftover scanner (AppData / LocalAppData / ProgramData)",
+                )}
               </h3>
               <p className="card-description">
-                Detecta carpetas residuales tras desinstalar una aplicación para
-                revisarlas antes de borrarlas.
+                {tr(
+                  "Detecta carpetas residuales tras desinstalar una aplicación para revisarlas antes de borrarlas.",
+                  "Detects residual folders after uninstalling an app so you can review them before deleting.",
+                )}
               </p>
             </div>
           </div>
@@ -700,7 +744,7 @@ export default function Applications() {
                 ) : (
                   <Search size={14} />
                 )}
-                Escanear recientes
+                {tr("Escanear recientes", "Scan recent")}
               </button>
             )}
             {leftovers.length > 0 && selectedLeftovers.size > 0 && (
@@ -714,7 +758,8 @@ export default function Applications() {
                 ) : (
                   <Trash2 size={14} />
                 )}
-                Eliminar restos ({formatBytes(selectedLeftoverBytes)})
+                {tr("Eliminar restos", "Remove leftovers")} (
+                {formatBytes(selectedLeftoverBytes)})
               </button>
             )}
           </div>
@@ -732,7 +777,7 @@ export default function Applications() {
             }}
           >
             <Loader2 size={15} className="animate-spin-gpu" />
-            Buscando carpetas residuales...
+            {tr("Buscando carpetas residuales...", "Searching for leftover folders...")}
           </div>
         )}
 
@@ -742,9 +787,9 @@ export default function Applications() {
               <thead>
                 <tr>
                   <th style={{ width: 40 }}></th>
-                  <th>Ruta detectada</th>
-                  <th>Coincidencia</th>
-                  <th style={{ textAlign: "right" }}>Tamaño</th>
+                  <th>{tr("Ruta detectada", "Detected path")}</th>
+                  <th>{tr("Coincidencia", "Match")}</th>
+                  <th style={{ textAlign: "right" }}>{tr("Tamaño", "Size")}</th>
                 </tr>
               </thead>
               <tbody>
@@ -819,7 +864,7 @@ export default function Applications() {
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <AlertTriangle size={22} style={{ color: "var(--accent-amber)" }} />
                 <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
-                  Confirmar desinstalación
+                  {tr("Confirmar desinstalación", "Confirm uninstall")}
                 </h3>
               </div>
               <p
@@ -829,24 +874,31 @@ export default function Applications() {
                   margin: "12px 0 18px",
                 }}
               >
-                ¿Deseas desinstalar <strong>{confirmApp.name}</strong>?
+                {tr("¿Deseas desinstalar", "Do you want to uninstall")}{" "}
+                <strong>{confirmApp.name}</strong>?{" "}
                 {confirmApp.app_type === "win32"
-                  ? " Se iniciará su desinstalador oficial."
-                  : " Se eliminará el paquete UWP para el usuario actual."}
+                  ? tr(
+                      "Se iniciará su desinstalador oficial.",
+                      "Its official uninstaller will launch.",
+                    )
+                  : tr(
+                      "Se eliminará el paquete UWP para el usuario actual.",
+                      "The UWP package will be removed for the current user.",
+                    )}
               </p>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
                 <button
                   className="btn btn-secondary"
                   onClick={() => setConfirmApp(null)}
                 >
-                  Cancelar
+                  {tr("Cancelar", "Cancel")}
                 </button>
                 <button
                   className="btn btn-danger"
                   onClick={handleConfirmUninstallSingle}
                 >
                   <Trash2 size={15} />
-                  Desinstalar
+                  {tr("Desinstalar", "Uninstall")}
                 </button>
               </div>
             </div>
@@ -880,7 +932,10 @@ export default function Applications() {
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <AlertTriangle size={22} style={{ color: "var(--accent-amber)" }} />
                 <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
-                  Desinstalar {selectedUwpIds.size} apps UWP
+                  {tr(
+                    `Desinstalar ${selectedUwpIds.size} apps UWP`,
+                    `Uninstall ${selectedUwpIds.size} UWP apps`,
+                  )}
                 </h3>
               </div>
               <p
@@ -890,23 +945,29 @@ export default function Applications() {
                   margin: "12px 0 18px",
                 }}
               >
-                Se eliminarán las aplicaciones de Microsoft Store seleccionadas
-                mediante <code>Remove-AppxPackage</code>. Podrás volver a
-                instalarlas desde la Microsoft Store si las necesitas.
+                {tr(
+                  "Se eliminarán las aplicaciones de Microsoft Store seleccionadas mediante",
+                  "The selected Microsoft Store apps will be removed using",
+                )}{" "}
+                <code>Remove-AppxPackage</code>.{" "}
+                {tr(
+                  "Podrás volver a instalarlas desde la Microsoft Store si las necesitas.",
+                  "You can reinstall them from the Microsoft Store if needed.",
+                )}
               </p>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
                 <button
                   className="btn btn-secondary"
                   onClick={() => setConfirmBatchUwp(false)}
                 >
-                  Cancelar
+                  {tr("Cancelar", "Cancel")}
                 </button>
                 <button
                   className="btn btn-danger"
                   onClick={handleConfirmBatchUwp}
                 >
                   <Trash2 size={15} />
-                  Desinstalar seleccionadas
+                  {tr("Desinstalar seleccionadas", "Uninstall selected")}
                 </button>
               </div>
             </div>
@@ -940,7 +1001,7 @@ export default function Applications() {
               <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                 <AlertTriangle size={22} style={{ color: "var(--accent-red)" }} />
                 <h3 style={{ margin: 0, fontSize: 16.5, fontWeight: 650 }}>
-                  Eliminar carpetas residuales
+                  {tr("Eliminar carpetas residuales", "Delete leftover folders")}
                 </h3>
               </div>
               <p
@@ -950,24 +1011,28 @@ export default function Applications() {
                   margin: "12px 0 18px",
                 }}
               >
-                Se eliminarán permanentemente{" "}
-                <strong>{selectedLeftovers.size}</strong> carpetas (
-                <strong>{formatBytes(selectedLeftoverBytes)}</strong>). Verifica
-                que ninguna pertenezca a otra aplicación que aún uses.
+                {tr("Se eliminarán permanentemente", "Permanently delete")}{" "}
+                <strong>{selectedLeftovers.size}</strong>{" "}
+                {tr("carpetas", "folders")} (
+                <strong>{formatBytes(selectedLeftoverBytes)}</strong>).{" "}
+                {tr(
+                  "Verifica que ninguna pertenezca a otra aplicación que aún uses.",
+                  "Make sure none belong to another app you still use.",
+                )}
               </p>
               <div style={{ display: "flex", justifyContent: "flex-end", gap: 10 }}>
                 <button
                   className="btn btn-secondary"
                   onClick={() => setConfirmDeleteLeftovers(false)}
                 >
-                  Cancelar
+                  {tr("Cancelar", "Cancel")}
                 </button>
                 <button
                   className="btn btn-danger"
                   onClick={handleConfirmDeleteLeftovers}
                 >
                   <Trash2 size={15} />
-                  Eliminar ahora
+                  {tr("Eliminar ahora", "Delete now")}
                 </button>
               </div>
             </div>

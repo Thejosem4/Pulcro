@@ -19,6 +19,7 @@ import {
   Lock,
   type LucideIcon,
 } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ViewId } from "../types/ipc";
 
 interface SidebarProps {
@@ -29,47 +30,52 @@ interface SidebarProps {
 
 interface NavItem {
   id: ViewId;
-  label: string;
+  labelEs: string;
+  labelEn: string;
   icon: LucideIcon;
 }
 
 interface NavSection {
-  title: string;
+  titleEs: string;
+  titleEn: string;
   items: NavItem[];
 }
 
 const SECTIONS: NavSection[] = [
   {
-    title: "General",
+    titleEs: "General",
+    titleEn: "General",
     items: [
-      { id: "dashboard", label: "Inicio", icon: Home },
-      { id: "performance", label: "Rendimiento", icon: Activity },
-      { id: "processes", label: "Procesos", icon: Cpu },
+      { id: "dashboard", labelEs: "Inicio", labelEn: "Home", icon: Home },
+      { id: "performance", labelEs: "Rendimiento", labelEn: "Performance", icon: Activity },
+      { id: "processes", labelEs: "Procesos", labelEn: "Processes", icon: Cpu },
     ],
   },
   {
-    title: "Mantenimiento",
+    titleEs: "Mantenimiento",
+    titleEn: "Maintenance",
     items: [
-      { id: "cleaner", label: "Limpieza", icon: Trash2 },
-      { id: "privacy", label: "Privacidad", icon: ShieldCheck },
-      { id: "apps", label: "Aplicaciones", icon: Package },
-      { id: "startup", label: "Arranque", icon: Rocket },
-      { id: "drivers", label: "Controladores", icon: HardDrive },
+      { id: "cleaner", labelEs: "Limpieza", labelEn: "Cleaner", icon: Trash2 },
+      { id: "privacy", labelEs: "Privacidad", labelEn: "Privacy", icon: ShieldCheck },
+      { id: "apps", labelEs: "Aplicaciones", labelEn: "Applications", icon: Package },
+      { id: "startup", labelEs: "Arranque", labelEn: "Startup", icon: Rocket },
+      { id: "drivers", labelEs: "Controladores", labelEn: "Drivers", icon: HardDrive },
     ],
   },
   {
-    title: "Personalización",
+    titleEs: "Personalización",
+    titleEn: "Customization",
     items: [
-      { id: "launcher", label: "Lanzador", icon: LayoutGrid },
-      { id: "keyboard", label: "Teclado", icon: Keyboard },
-      { id: "desktop", label: "Escritorio", icon: Monitor },
+      { id: "launcher", labelEs: "Lanzador", labelEn: "Launcher", icon: LayoutGrid },
+      { id: "keyboard", labelEs: "Teclado", labelEn: "Keyboard", icon: Keyboard },
+      { id: "desktop", labelEs: "Escritorio", labelEn: "Desktop", icon: Monitor },
     ],
   },
 ];
 
 const FOOTER_ITEMS: NavItem[] = [
-  { id: "settings", label: "Ajustes", icon: Settings },
-  { id: "about", label: "Acerca de", icon: Info },
+  { id: "settings", labelEs: "Ajustes", labelEn: "Settings", icon: Settings },
+  { id: "about", labelEs: "Acerca de", labelEn: "About", icon: Info },
 ];
 
 export default function Sidebar({
@@ -77,6 +83,7 @@ export default function Sidebar({
   onSelect,
   isAdmin = true,
 }: SidebarProps) {
+  const { tr } = useI18n();
   const [elevating, setElevating] = useState(false);
 
   const handleElevate = async () => {
@@ -89,7 +96,7 @@ export default function Sidebar({
   };
 
   return (
-    <aside className="sidebar" aria-label="Navegación principal">
+    <aside className="sidebar" aria-label={tr("Navegación principal", "Main navigation")}>
       {/* Marca */}
       <div className="flex items-center gap-2.5 px-2.5 pt-1 pb-3">
         <div
@@ -113,7 +120,7 @@ export default function Sidebar({
             className="truncate text-[11px]"
             style={{ color: "var(--text-muted)" }}
           >
-            Optimización para Windows
+            {tr("Optimización para Windows", "Windows Optimization")}
           </div>
         </div>
       </div>
@@ -125,7 +132,7 @@ export default function Sidebar({
           style={{ fontSize: "11px", padding: "4px 8px" }}
         >
           <Lock size={11} strokeWidth={2.4} />
-          <span>Sin telemetría · 100% local</span>
+          <span>{tr("Sin telemetría · 100% local", "No telemetry · 100% local")}</span>
         </div>
 
         {!isAdmin && (
@@ -139,11 +146,16 @@ export default function Sidebar({
               color: "var(--accent-amber)",
               border: "1px solid rgba(245, 158, 11, 0.35)",
             }}
-            title="Relanzar Pulcro Suite con privilegios de Administrador (UAC)"
+            title={tr(
+              "Relanzar Pulcro Suite con privilegios de Administrador (UAC)",
+              "Relaunch Pulcro Suite with Administrator privileges (UAC)",
+            )}
           >
             <ShieldAlert size={12} />
             <span>
-              {elevating ? "Solicitando UAC..." : "Elevar a Administrador"}
+              {elevating
+                ? tr("Solicitando UAC...", "Requesting UAC...")
+                : tr("Elevar a Administrador", "Elevate to Administrator")}
             </span>
           </button>
         )}
@@ -152,8 +164,8 @@ export default function Sidebar({
       {/* Secciones principales */}
       <nav className="flex-1 space-y-1 pt-1">
         {SECTIONS.map((section) => (
-          <div key={section.title}>
-            <div className="sidebar-section-label">{section.title}</div>
+          <div key={section.titleEs}>
+            <div className="sidebar-section-label">{tr(section.titleEs, section.titleEn)}</div>
             <div className="space-y-0.5">
               {section.items.map((item) => {
                 const Icon = item.icon;
@@ -167,7 +179,7 @@ export default function Sidebar({
                     onClick={() => onSelect(item.id)}
                   >
                     <Icon size={16} strokeWidth={isActive ? 2.2 : 1.9} />
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate">{tr(item.labelEs, item.labelEn)}</span>
                   </button>
                 );
               })}
@@ -193,7 +205,7 @@ export default function Sidebar({
               onClick={() => onSelect(item.id)}
             >
               <Icon size={16} strokeWidth={isActive ? 2.2 : 1.9} />
-              <span className="truncate">{item.label}</span>
+              <span className="truncate">{tr(item.labelEs, item.labelEn)}</span>
             </button>
           );
         })}

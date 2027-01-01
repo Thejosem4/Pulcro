@@ -1,7 +1,7 @@
 [package]
 name = "pulcro-suite"
-version = "1.0.0"
-description = "Suite de optimización ultra-ligera para Windows (local, sin telemetría)"
+version = "1.1.0"
+description = "Ultra-lightweight Windows optimization suite / Suite de optimización ultra-ligera para Windows (local, zero telemetry)"
 authors = ["Pulcro"]
 edition = "2021"
 

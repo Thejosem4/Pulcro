@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { HardDrive, Zap } from "lucide-react";
 import LiveChart from "../components/LiveChart";
+import { useI18n } from "../i18n";
 import { FreeRamResult, LiveMetrics } from "../types/ipc";
 
 const RING_SIZE = 60;
@@ -26,6 +27,7 @@ function formatSpeed(bps: number): string {
 }
 
 export default function Performance() {
+  const { tr } = useI18n();
   const [metrics, setMetrics] = useState<LiveMetrics | null>(null);
   const [cpuHistory, setCpuHistory] = useState<number[]>(() => new Array(RING_SIZE).fill(0));
   const [ramHistory, setRamHistory] = useState<number[]>(() => new Array(RING_SIZE).fill(0));
@@ -75,10 +77,15 @@ export default function Performance() {
     try {
       const res = await invoke<FreeRamResult>("free_ram");
       const mb = (res.freed_bytes / (1024 * 1024)).toFixed(0);
-      setFeedback(`Liberados ${mb} MB en ${res.processes_trimmed} procesos.`);
+      setFeedback(
+        tr(
+          `Liberados ${mb} MB en ${res.processes_trimmed} procesos.`,
+          `Freed ${mb} MB across ${res.processes_trimmed} processes.`,
+        ),
+      );
       await poll();
     } catch (err) {
-      setFeedback(`Error: ${String(err)}`);
+      setFeedback(tr(`Error: ${String(err)}`, `Error: ${String(err)}`));
     } finally {
       setFreeing(false);
     }
@@ -103,10 +110,13 @@ export default function Performance() {
       >
         <div>
           <h1 style={{ margin: 0, fontSize: 24, fontWeight: 700, color: "var(--text-primary)" }}>
-            Rendimiento
+            {tr("Rendimiento", "Performance")}
           </h1>
           <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--text-secondary)" }}>
-            Histórico en vivo de los últimos 60 segundos (1 Hz). Se pausa automáticamente al ocultar la ventana.
+            {tr(
+              "Histórico en vivo de los últimos 60 segundos (1 Hz). Se pausa automáticamente al ocultar la ventana.",
+              "Live history of the last 60 seconds (1 Hz). Automatically pauses when the window is hidden.",
+            )}
           </p>
         </div>
 
@@ -128,7 +138,7 @@ export default function Performance() {
           }}
         >
           <Zap size={15} />
-          {freeing ? "Liberando…" : "Liberar memoria"}
+          {freeing ? tr("Liberando…", "Freeing…") : tr("Liberar memoria", "Free memory")}
         </button>
       </div>
 
@@ -156,14 +166,14 @@ export default function Performance() {
         }}
       >
         <LiveChart
-          title="CPU Global"
+          title={tr("CPU Global", "Global CPU")}
           valueLabel={`${(metrics?.cpu_global ?? 0).toFixed(1)}% · ${metrics?.cpu_freq_mhz ? `${(metrics.cpu_freq_mhz / 1000).toFixed(2)} GHz` : "—"}`}
           data={cpuHistory}
           maxValue={100}
           color="var(--accent, #3b82f6)"
         />
         <LiveChart
-          title="Memoria RAM"
+          title={tr("Memoria RAM", "RAM Memory")}
           valueLabel={
             metrics
               ? `${(metrics.ram_percent).toFixed(1)}% (${formatBytes(metrics.ram_used_bytes)} / ${formatBytes(metrics.ram_total_bytes)})`
@@ -176,14 +186,14 @@ export default function Performance() {
       </div>
 
       <LiveChart
-        title="Tráfico de Red"
+        title={tr("Tráfico de Red", "Network Traffic")}
         valueLabel={`↓ ${formatSpeed(metrics?.net_rx_bytes_per_sec ?? 0)}   ↑ ${formatSpeed(metrics?.net_tx_bytes_per_sec ?? 0)}`}
         data={rxHistory}
         secondaryData={txHistory}
         color="#10b981"
         secondaryColor="#f59e0b"
-        primaryLegend="Descarga (RX)"
-        secondaryLegend="Subida (TX)"
+        primaryLegend={tr("Descarga (RX)", "Download (RX)")}
+        secondaryLegend={tr("Subida (TX)", "Upload (TX)")}
         height={160}
       />
 
@@ -201,10 +211,10 @@ export default function Performance() {
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
           <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
-            Uso por núcleo lógico
+            {tr("Uso por núcleo lógico", "Per-logical-core usage")}
           </h2>
           <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-            {cores.length} núcleos detectados
+            {tr(`${cores.length} núcleos detectados`, `${cores.length} cores detected`)}
           </span>
         </div>
 
@@ -228,7 +238,7 @@ export default function Performance() {
               }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
-                <span style={{ color: "var(--text-secondary)" }}>Núcleo {idx}</span>
+                <span style={{ color: "var(--text-secondary)" }}>{tr(`Núcleo ${idx}`, `Core ${idx}`)}</span>
                 <span style={{ color: "var(--text-primary)", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
                   {usage.toFixed(0)}%
                 </span>
@@ -273,12 +283,15 @@ export default function Performance() {
           <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <HardDrive size={16} style={{ color: "#10b981" }} />
             <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600, color: "var(--text-primary)" }}>
-              Almacenamiento total
+              {tr("Almacenamiento total", "Total storage")}
             </h2>
           </div>
           <span style={{ fontSize: 13, color: "var(--text-secondary)", fontVariantNumeric: "tabular-nums" }}>
             {metrics
-              ? `${formatBytes(diskUsedBytes)} usados de ${formatBytes(metrics.disk_total_bytes)} (${metrics.disk_used_percent.toFixed(1)}%)`
+              ? tr(
+                  `${formatBytes(diskUsedBytes)} usados de ${formatBytes(metrics.disk_total_bytes)} (${metrics.disk_used_percent.toFixed(1)}%)`,
+                  `${formatBytes(diskUsedBytes)} used of ${formatBytes(metrics.disk_total_bytes)} (${metrics.disk_used_percent.toFixed(1)}%)`,
+                )
               : "—"}
           </span>
         </div>
@@ -303,8 +316,15 @@ export default function Performance() {
           />
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text-secondary)" }}>
-          <span>Espacio ocupado</span>
-          <span>{metrics ? `${formatBytes(metrics.disk_free_bytes)} disponibles` : "—"}</span>
+          <span>{tr("Espacio ocupado", "Used space")}</span>
+          <span>
+            {metrics
+              ? tr(
+                  `${formatBytes(metrics.disk_free_bytes)} disponibles`,
+                  `${formatBytes(metrics.disk_free_bytes)} available`,
+                )
+              : "—"}
+          </span>
         </div>
       </div>
     </div>

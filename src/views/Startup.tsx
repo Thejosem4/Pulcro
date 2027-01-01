@@ -9,6 +9,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { StartupItem } from "../types/ipc";
+import { useI18n } from "../i18n";
 
 type Feedback = {
   type: "success" | "error";
@@ -38,6 +39,7 @@ const IMPACT_META: Record<
 };
 
 export default function Startup() {
+  const { tr } = useI18n();
   const [items, setItems] = useState<StartupItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -56,7 +58,10 @@ export default function Startup() {
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudieron leer los elementos de arranque: ${String(err)}`,
+        text: tr(
+          `No se pudieron leer los elementos de arranque: ${String(err)}`,
+          `Could not read startup items: ${String(err)}`,
+        ),
       });
     } finally {
       setLoading(false);
@@ -83,13 +88,22 @@ export default function Startup() {
       setFeedback({
         type: "success",
         text: actual
-          ? `"${label}" habilitado en el inicio.`
-          : `"${label}" deshabilitado sin borrar su entrada.`,
+          ? tr(
+              `"${label}" habilitado en el inicio.`,
+              `"${label}" enabled at startup.`,
+            )
+          : tr(
+              `"${label}" deshabilitado sin borrar su entrada.`,
+              `"${label}" disabled without deleting its entry.`,
+            ),
       });
     } catch (err) {
       setFeedback({
         type: "error",
-        text: `No se pudo modificar "${label}": ${String(err)}`,
+        text: tr(
+          `No se pudo modificar "${label}": ${String(err)}`,
+          `Could not modify "${label}": ${String(err)}`,
+        ),
       });
     } finally {
       setBusyId(null);
@@ -124,15 +138,21 @@ export default function Startup() {
             style={{ color: "var(--text-primary, #f4f4f5)" }}
           >
             <Rocket className="w-6 h-6 text-sky-500" />
-            Programas de Arranque
+            {tr("Programas de Arranque", "Startup Programs")}
           </h1>
           <p
             className="text-sm mt-1"
             style={{ color: "var(--text-secondary, #a1a1aa)" }}
           >
-            Habilita o deshabilita aplicaciones de inicio mediante{" "}
-            <code className="text-xs opacity-80">StartupApproved</code> sin
-            eliminarlas del sistema.
+            {tr(
+              "Habilita o deshabilita aplicaciones de inicio mediante",
+              "Enable or disable startup apps using",
+            )}{" "}
+            <code className="text-xs opacity-80">StartupApproved</code>{" "}
+            {tr(
+              "sin eliminarlas del sistema.",
+              "without removing them from the system.",
+            )}
           </p>
         </div>
 
@@ -147,7 +167,7 @@ export default function Startup() {
           }}
         >
           <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-          Actualizar
+          {tr("Actualizar", "Refresh")}
         </button>
       </div>
 
@@ -162,7 +182,10 @@ export default function Startup() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por nombre, editor o ruta..."
+            placeholder={tr(
+              "Buscar por nombre, editor o ruta...",
+              "Search by name, publisher or path...",
+            )}
             className="w-full pl-9 pr-3 py-2 rounded-lg text-sm border outline-none focus:ring-2 focus:ring-sky-500/40"
             style={{
               backgroundColor: "var(--bg-card, rgba(255,255,255,0.04))",
@@ -193,10 +216,13 @@ export default function Startup() {
               }
             >
               {mode === "all"
-                ? `Todos (${items.length})`
+                ? tr(`Todos (${items.length})`, `All (${items.length})`)
                 : mode === "enabled"
-                  ? `Activos (${enabledCount})`
-                  : `Inactivos (${items.length - enabledCount})`}
+                  ? tr(`Activos (${enabledCount})`, `Enabled (${enabledCount})`)
+                  : tr(
+                      `Inactivos (${items.length - enabledCount})`,
+                      `Disabled (${items.length - enabledCount})`,
+                    )}
             </button>
           ))}
         </div>
@@ -247,11 +273,11 @@ export default function Startup() {
                   color: "var(--text-secondary, #a1a1aa)",
                 }}
               >
-                <th className="py-3 px-4 font-semibold">Nombre</th>
-                <th className="py-3 px-4 font-semibold">Ruta / Comando</th>
-                <th className="py-3 px-4 font-semibold">Editor</th>
-                <th className="py-3 px-4 font-semibold">Impacto</th>
-                <th className="py-3 px-4 font-semibold text-right">Estado</th>
+                <th className="py-3 px-4 font-semibold">{tr("Nombre", "Name")}</th>
+                <th className="py-3 px-4 font-semibold">{tr("Ruta / Comando", "Path / Command")}</th>
+                <th className="py-3 px-4 font-semibold">{tr("Editor", "Publisher")}</th>
+                <th className="py-3 px-4 font-semibold">{tr("Impacto", "Impact")}</th>
+                <th className="py-3 px-4 font-semibold text-right">{tr("Estado", "Status")}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-color)] text-sm">
@@ -262,7 +288,7 @@ export default function Startup() {
                     className="py-10 text-center text-sm"
                     style={{ color: "var(--text-secondary, #a1a1aa)" }}
                   >
-                    Cargando elementos de arranque...
+                    {tr("Cargando elementos de arranque...", "Loading startup items...")}
                   </td>
                 </tr>
               ) : filtered.length === 0 ? (
@@ -272,7 +298,10 @@ export default function Startup() {
                     className="py-10 text-center text-sm"
                     style={{ color: "var(--text-secondary, #a1a1aa)" }}
                   >
-                    No se encontraron elementos de arranque con el filtro actual.
+                    {tr(
+                      "No se encontraron elementos de arranque con el filtro actual.",
+                      "No startup items found matching the current filter.",
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -361,14 +390,22 @@ export default function Startup() {
                         {item.publisher}
                       </td>
                       <td className="py-3.5 px-4 align-top whitespace-nowrap">
-                        <span className={meta.className}>{meta.label}</span>
+                        <span className={meta.className}>
+                          {item.impact === "alto"
+                            ? tr("Alto", "High")
+                            : item.impact === "medio"
+                              ? tr("Medio", "Medium")
+                              : item.impact === "bajo"
+                                ? tr("Bajo", "Low")
+                                : tr("Desconocido", "Unknown")}
+                        </span>
                       </td>
                       <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
                         <button
                           type="button"
                           role="switch"
                           aria-checked={item.enabled}
-                          aria-label={`Alternar ${displayName}`}
+                          aria-label={tr(`Alternar ${displayName}`, `Toggle ${displayName}`)}
                           disabled={isBusy}
                           onClick={() => handleToggle(item)}
                           className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors duration-200 cursor-pointer disabled:opacity-50 ${

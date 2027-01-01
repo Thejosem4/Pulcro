@@ -19,10 +19,12 @@ import {
   WingetScanResult,
 } from "../types/ipc";
 import { useJobs } from "../context/JobsContext";
+import { useI18n } from "../i18n";
 
 type UpdateChannel = "winget" | "pip" | "npm" | "scoop" | "choco" | "stores";
 
 export default function AppUpdatesTab() {
+  const { tr } = useI18n();
   const {
     snapshot,
     cancelJob,
@@ -75,7 +77,12 @@ export default function AppUpdatesTab() {
       });
       setWingetResult(res);
     } catch (err) {
-      setError(`Error al consultar WinGet: ${String(err)}`);
+      setError(
+        tr(
+          `Error al consultar WinGet: ${String(err)}`,
+          `Error querying WinGet: ${String(err)}`,
+        ),
+      );
     } finally {
       setScanningWinget(false);
     }
@@ -86,7 +93,12 @@ export default function AppUpdatesTab() {
     try {
       await invoke<string>("upgrade_winget_package", { id, name });
     } catch (err) {
-      setError(`No se pudo encolar ${name}: ${String(err)}`);
+      setError(
+        tr(
+          `No se pudo encolar ${name}: ${String(err)}`,
+          `Could not queue ${name}: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -113,7 +125,12 @@ export default function AppUpdatesTab() {
       const list = await invoke<DevManagerStatus[]>("detect_dev_managers");
       setDevManagers(list.filter((m) => m.installed));
     } catch (err) {
-      setError(`Error detectando gestores: ${String(err)}`);
+      setError(
+        tr(
+          `Error detectando gestores: ${String(err)}`,
+          `Error detecting package managers: ${String(err)}`,
+        ),
+      );
     } finally {
       setDetectingDev(false);
     }
@@ -133,7 +150,12 @@ export default function AppUpdatesTab() {
       >("scan_dev_updates", { manager: managerId });
       setDevUpdates((prev) => ({ ...prev, [managerId]: list }));
     } catch (err) {
-      setError(`Error escaneando ${managerId}: ${String(err)}`);
+      setError(
+        tr(
+          `Error escaneando ${managerId}: ${String(err)}`,
+          `Error scanning ${managerId}: ${String(err)}`,
+        ),
+      );
     } finally {
       setScanningDevId(null);
     }
@@ -144,7 +166,12 @@ export default function AppUpdatesTab() {
     try {
       await invoke<string>("upgrade_dev_package", { manager, name });
     } catch (err) {
-      setError(`No se pudo encolar ${name}: ${String(err)}`);
+      setError(
+        tr(
+          `No se pudo encolar ${name}: ${String(err)}`,
+          `Could not queue ${name}: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -172,7 +199,12 @@ export default function AppUpdatesTab() {
       const res = await invoke<StoreScanResult>("scan_store_updates");
       setStoreResult(res);
     } catch (err) {
-      setError(`Error escaneando tiendas: ${String(err)}`);
+      setError(
+        tr(
+          `Error escaneando tiendas: ${String(err)}`,
+          `Error scanning stores: ${String(err)}`,
+        ),
+      );
     } finally {
       setScanningStores(false);
     }
@@ -199,17 +231,19 @@ export default function AppUpdatesTab() {
             style={{ color: "var(--accent)" }}
           >
             <Loader2 size={12} className="animate-spin" />
-            {job.status === "queued" ? "En cola" : "Instalando..."}
+            {job.status === "queued"
+              ? tr("En cola", "Queued")
+              : tr("Instalando...", "Installing...")}
           </span>
           <button
             type="button"
             onClick={() => void cancelJob(job.id)}
             className="btn btn-ghost text-xs px-2 py-1"
             style={{ color: "var(--danger)" }}
-            title="Cancelar"
+            title={tr("Cancelar", "Cancel")}
           >
             <X size={12} />
-            <span>Cancelar</span>
+            <span>{tr("Cancelar", "Cancel")}</span>
           </button>
         </div>
       );
@@ -232,7 +266,9 @@ export default function AppUpdatesTab() {
             }}
             title={job.error ?? job.detail}
           >
-            {job.status === "failed" ? "Error" : "Cancelado"}
+            {job.status === "failed"
+              ? tr("Error", "Error")
+              : tr("Cancelado", "Cancelled")}
           </span>
         )}
         <button
@@ -241,7 +277,9 @@ export default function AppUpdatesTab() {
           className={`btn btn-secondary text-xs ${compact ? "px-2 py-1" : "px-2.5 py-1"}`}
         >
           <Download size={13} />
-          <span>{job ? "Reintentar" : "Actualizar"}</span>
+          <span>
+            {job ? tr("Reintentar", "Retry") : tr("Actualizar", "Update")}
+          </span>
         </button>
       </div>
     );
@@ -292,7 +330,7 @@ export default function AppUpdatesTab() {
             className={`btn text-xs ${channel === "stores" ? "btn-primary" : "btn-secondary"}`}
           >
             <Gamepad2 size={14} />
-            <span>Tiendas (Steam / Epic)</span>
+            <span>{tr("Tiendas (Steam / Epic)", "Stores (Steam / Epic)")}</span>
           </button>
         </div>
 
@@ -301,10 +339,17 @@ export default function AppUpdatesTab() {
           onClick={handleRedetectDev}
           disabled={detectingDev}
           className="btn btn-ghost text-xs"
-          title="Volver a comprobar qué gestores están instalados en el PATH"
+          title={tr(
+            "Volver a comprobar qué gestores están instalados en el PATH",
+            "Re-check which package managers are installed in PATH",
+          )}
         >
           <RefreshCw size={13} className={detectingDev ? "animate-spin" : ""} />
-          <span>{detectingDev ? "Detectando..." : "Redetectar entorno"}</span>
+          <span>
+            {detectingDev
+              ? tr("Detectando...", "Detecting...")
+              : tr("Redetectar entorno", "Re-detect environment")}
+          </span>
         </button>
       </div>
 
@@ -314,10 +359,16 @@ export default function AppUpdatesTab() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold">
-                Actualizaciones de aplicaciones (WinGet)
+                {tr(
+                  "Actualizaciones de aplicaciones (WinGet)",
+                  "Application updates (WinGet)",
+                )}
               </h2>
               <p className="text-xs opacity-70">
-                Las instalaciones continúan en segundo plano aunque cambies de pestaña o minimices a la bandeja.
+                {tr(
+                  "Las instalaciones continúan en segundo plano aunque cambies de pestaña o minimices a la bandeja.",
+                  "Installs continue in the background even if you switch tabs or minimize to the tray.",
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -333,7 +384,9 @@ export default function AppUpdatesTab() {
                   <RefreshCw size={15} />
                 )}
                 <span>
-                  {scanningWinget ? "Buscando..." : "Buscar actualizaciones"}
+                  {scanningWinget
+                    ? tr("Buscando...", "Checking...")
+                    : tr("Buscar actualizaciones", "Check for updates")}
                 </span>
               </button>
               {wingetResult && wingetResult.items.length > 0 && (
@@ -343,7 +396,10 @@ export default function AppUpdatesTab() {
                   className="btn btn-secondary text-sm"
                 >
                   <Download size={15} />
-                  <span>Actualizar todas ({wingetResult.items.length})</span>
+                  <span>
+                    {tr("Actualizar todas", "Update all")} (
+                    {wingetResult.items.length})
+                  </span>
                 </button>
               )}
             </div>
@@ -356,7 +412,12 @@ export default function AppUpdatesTab() {
                 checked={includeUnknown}
                 onChange={(e) => setIncludeUnknown(e.target.checked)}
               />
-              <span>Incluir versiones desconocidas (--include-unknown)</span>
+              <span>
+                {tr(
+                  "Incluir versiones desconocidas (--include-unknown)",
+                  "Include unknown versions (--include-unknown)",
+                )}
+              </span>
             </label>
             <label className="flex items-center gap-2 cursor-pointer">
               <input
@@ -364,13 +425,23 @@ export default function AppUpdatesTab() {
                 checked={includePinned}
                 onChange={(e) => setIncludePinned(e.target.checked)}
               />
-              <span>Incluir paquetes fijados (--include-pinned)</span>
+              <span>
+                {tr(
+                  "Incluir paquetes fijados (--include-pinned)",
+                  "Include pinned packages (--include-pinned)",
+                )}
+              </span>
             </label>
           </div>
 
           {!wingetResult ? (
             <div className="py-6 text-center text-sm opacity-65">
-              Pulsa <strong>Buscar actualizaciones</strong> para comprobar paquetes con WinGet.
+              {tr("Pulsa", "Click")}{" "}
+              <strong>{tr("Buscar actualizaciones", "Check for updates")}</strong>{" "}
+              {tr(
+                "para comprobar paquetes con WinGet.",
+                "to check packages with WinGet.",
+              )}
             </div>
           ) : !wingetResult.winget_available ? (
             <div className="p-4 rounded-xl border text-sm opacity-80">
@@ -380,7 +451,11 @@ export default function AppUpdatesTab() {
             <div className="p-4 rounded-xl border flex items-center gap-2.5 text-sm">
               <CheckCircle2 size={17} style={{ color: "var(--success)" }} />
               <span>
-                {wingetResult.message ?? "Todas las aplicaciones están actualizadas."}
+                {wingetResult.message ??
+                  tr(
+                    "Todas las aplicaciones están actualizadas.",
+                    "All applications are up to date.",
+                  )}
               </span>
             </div>
           ) : (
@@ -388,12 +463,12 @@ export default function AppUpdatesTab() {
               <table className="table w-full text-sm">
                 <thead>
                   <tr>
-                    <th>Aplicación</th>
-                    <th>ID del paquete</th>
-                    <th>Actual</th>
-                    <th>Disponible</th>
-                    <th>Origen</th>
-                    <th className="text-right">Acción</th>
+                    <th>{tr("Aplicación", "Application")}</th>
+                    <th>{tr("ID del paquete", "Package ID")}</th>
+                    <th>{tr("Actual", "Current")}</th>
+                    <th>{tr("Disponible", "Available")}</th>
+                    <th>{tr("Origen", "Source")}</th>
+                    <th className="text-right">{tr("Acción", "Action")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -432,11 +507,15 @@ export default function AppUpdatesTab() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold">
-                Paquetes de {activeDevManager.label}
+                {tr("Paquetes de", "Packages for")} {activeDevManager.label}
               </h2>
               <p className="text-xs opacity-70">
-                Versión detectada: {activeDevManager.version ?? "Disponible"} ·
-                Escaneo y actualización 100 % bajo demanda.
+                {tr("Versión detectada:", "Detected version:")}{" "}
+                {activeDevManager.version ?? tr("Disponible", "Available")} ·{" "}
+                {tr(
+                  "Escaneo y actualización 100 % bajo demanda.",
+                  "100% on-demand scan and update.",
+                )}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -453,8 +532,8 @@ export default function AppUpdatesTab() {
                 )}
                 <span>
                   {scanningDevId === activeDevManager.id
-                    ? "Buscando..."
-                    : "Buscar actualizaciones"}
+                    ? tr("Buscando...", "Checking...")
+                    : tr("Buscar actualizaciones", "Check for updates")}
                 </span>
               </button>
               {activeDevList && activeDevList.length > 0 && (
@@ -464,7 +543,10 @@ export default function AppUpdatesTab() {
                   className="btn btn-secondary text-sm"
                 >
                   <Download size={15} />
-                  <span>Actualizar todas ({activeDevList.length})</span>
+                  <span>
+                    {tr("Actualizar todas", "Update all")} (
+                    {activeDevList.length})
+                  </span>
                 </button>
               )}
             </div>
@@ -472,23 +554,33 @@ export default function AppUpdatesTab() {
 
           {!activeDevList ? (
             <div className="py-6 text-center text-sm opacity-65">
-              Pulsa <strong>Buscar actualizaciones</strong> para listar paquetes desactualizados en{" "}
+              {tr("Pulsa", "Click")}{" "}
+              <strong>{tr("Buscar actualizaciones", "Check for updates")}</strong>{" "}
+              {tr(
+                "para listar paquetes desactualizados en",
+                "to list outdated packages in",
+              )}{" "}
               <strong>{activeDevManager.id}</strong>.
             </div>
           ) : activeDevList.length === 0 ? (
             <div className="p-4 rounded-xl border flex items-center gap-2.5 text-sm">
               <CheckCircle2 size={17} style={{ color: "var(--success)" }} />
-              <span>Todos los paquetes de {activeDevManager.id} están al día.</span>
+              <span>
+                {tr(
+                  `Todos los paquetes de ${activeDevManager.id} están al día.`,
+                  `All ${activeDevManager.id} packages are up to date.`,
+                )}
+              </span>
             </div>
           ) : (
             <div className="overflow-x-auto">
               <table className="table w-full text-sm">
                 <thead>
                   <tr>
-                    <th>Paquete</th>
-                    <th>Versión actual</th>
-                    <th>Disponible</th>
-                    <th className="text-right">Acción</th>
+                    <th>{tr("Paquete", "Package")}</th>
+                    <th>{tr("Versión actual", "Current version")}</th>
+                    <th>{tr("Disponible", "Available")}</th>
+                    <th className="text-right">{tr("Acción", "Action")}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -528,10 +620,16 @@ export default function AppUpdatesTab() {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-semibold">
-                Juegos y Tiendas (Steam / Epic Games)
+                {tr(
+                  "Juegos y Tiendas (Steam / Epic Games)",
+                  "Games & Stores (Steam / Epic Games)",
+                )}
               </h2>
               <p className="text-xs opacity-70">
-                Lee manifiestos locales de Steam (`appmanifest_*.acf`) sin procesos residentes y permite abrir el gestor de descargas.
+                {tr(
+                  "Lee manifiestos locales de Steam (`appmanifest_*.acf`) sin procesos residentes y permite abrir el gestor de descargas.",
+                  "Reads local Steam manifests (`appmanifest_*.acf`) with no resident processes and lets you open the download manager.",
+                )}
               </p>
             </div>
             <button
@@ -546,14 +644,21 @@ export default function AppUpdatesTab() {
                 <RefreshCw size={15} />
               )}
               <span>
-                {scanningStores ? "Buscando..." : "Buscar actualizaciones"}
+                {scanningStores
+                  ? tr("Buscando...", "Checking...")
+                  : tr("Buscar actualizaciones", "Check for updates")}
               </span>
             </button>
           </div>
 
           {!storeResult ? (
             <div className="py-6 text-center text-sm opacity-65">
-              Pulsa <strong>Buscar actualizaciones</strong> para comprobar Steam y Epic Games en tu equipo.
+              {tr("Pulsa", "Click")}{" "}
+              <strong>{tr("Buscar actualizaciones", "Check for updates")}</strong>{" "}
+              {tr(
+                "para comprobar Steam y Epic Games en tu equipo.",
+                "to check Steam and Epic Games on your PC.",
+              )}
             </div>
           ) : (
             <div className="space-y-4">
@@ -565,7 +670,7 @@ export default function AppUpdatesTab() {
                     className="btn btn-secondary text-xs"
                   >
                     <ExternalLink size={13} />
-                    <span>Abrir descargas de Steam</span>
+                    <span>{tr("Abrir descargas de Steam", "Open Steam downloads")}</span>
                   </button>
                 )}
                 {storeResult.epic_installed && (
@@ -575,12 +680,17 @@ export default function AppUpdatesTab() {
                     className="btn btn-secondary text-xs"
                   >
                     <ExternalLink size={13} />
-                    <span>Abrir Epic Games Launcher</span>
+                    <span>
+                      {tr("Abrir Epic Games Launcher", "Open Epic Games Launcher")}
+                    </span>
                   </button>
                 )}
                 {!storeResult.steam_installed && !storeResult.epic_installed && (
                   <p className="text-sm opacity-70">
-                    No se detectaron Steam ni Epic Games Launcher instalados.
+                    {tr(
+                      "No se detectaron Steam ni Epic Games Launcher instalados.",
+                      "Neither Steam nor Epic Games Launcher was detected.",
+                    )}
                   </p>
                 )}
               </div>
@@ -590,7 +700,10 @@ export default function AppUpdatesTab() {
                   <div className="p-4 rounded-xl border flex items-center gap-2.5 text-sm">
                     <CheckCircle2 size={17} style={{ color: "var(--success)" }} />
                     <span>
-                      No hay actualizaciones pendientes marcadas en los manifiestos locales de Steam.
+                      {tr(
+                        "No hay actualizaciones pendientes marcadas en los manifiestos locales de Steam.",
+                        "No pending updates marked in local Steam manifests.",
+                      )}
                     </span>
                   </div>
                 ) : (
@@ -598,10 +711,10 @@ export default function AppUpdatesTab() {
                     <table className="table w-full text-sm">
                       <thead>
                         <tr>
-                          <th>Juego / App</th>
-                          <th>Tienda</th>
-                          <th>Estado</th>
-                          <th className="text-right">Acción</th>
+                          <th>{tr("Juego / App", "Game / App")}</th>
+                          <th>{tr("Tienda", "Store")}</th>
+                          <th>{tr("Estado", "Status")}</th>
+                          <th className="text-right">{tr("Acción", "Action")}</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -619,7 +732,9 @@ export default function AppUpdatesTab() {
                                 className="btn btn-secondary text-xs px-2.5 py-1"
                               >
                                 <ExternalLink size={13} />
-                                <span>Actualizar en {item.store}</span>
+                                <span>
+                                  {tr("Actualizar en", "Update in")} {item.store}
+                                </span>
                               </button>
                             </td>
                           </tr>

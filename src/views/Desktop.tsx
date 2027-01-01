@@ -13,8 +13,10 @@ import {
   Zap,
 } from "lucide-react";
 import { DesktopState } from "../types/ipc";
+import { useI18n } from "../i18n";
 
 export default function Desktop() {
+  const { tr } = useI18n();
   const [state, setState] = useState<DesktopState | null>(null);
   const [wallpaperInput, setWallpaperInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,7 +29,12 @@ export default function Desktop() {
       setState(s);
       setWallpaperInput(s.wallpaper_path || "");
     } catch (err) {
-      setError(`Error cargando configuración del escritorio: ${String(err)}`);
+      setError(
+        tr(
+          `Error cargando configuración del escritorio: ${String(err)}`,
+          `Error loading desktop settings: ${String(err)}`,
+        ),
+      );
     }
   };
 
@@ -64,8 +71,14 @@ export default function Desktop() {
       setState(next);
       setStatusMsg(
         preset === "minimal"
-          ? "Preset Minimalista (Launchpad) aplicado."
-          : "Preset Ultraligero (Ahorro RAM/GPU) aplicado.",
+          ? tr(
+              "Preset Minimalista (Launchpad) aplicado.",
+              "Minimalist (Launchpad) preset applied.",
+            )
+          : tr(
+              "Preset Ultraligero (Ahorro RAM/GPU) aplicado.",
+              "Ultralight (RAM/GPU Saver) preset applied.",
+            ),
       );
     } catch (err) {
       setError(String(err));
@@ -82,7 +95,12 @@ export default function Desktop() {
       const next = await invoke<DesktopState>("restore_desktop_backup");
       setState(next);
       setWallpaperInput(next.wallpaper_path || "");
-      setStatusMsg("Valores originales de Windows restaurados desde el respaldo.");
+      setStatusMsg(
+        tr(
+          "Valores originales de Windows restaurados desde el respaldo.",
+          "Original Windows values restored from backup.",
+        ),
+      );
     } catch (err) {
       setError(String(err));
     } finally {
@@ -95,7 +113,9 @@ export default function Desktop() {
     setError(null);
     try {
       await invoke("restart_explorer_shell");
-      setStatusMsg("Explorador de Windows reiniciado.");
+      setStatusMsg(
+        tr("Explorador de Windows reiniciado.", "Windows Explorer restarted."),
+      );
     } catch (err) {
       setError(String(err));
     } finally {
@@ -109,10 +129,13 @@ export default function Desktop() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2.5">
             <Monitor size={22} />
-            <span>Escritorio y Barra de Tareas</span>
+            <span>{tr("Escritorio y Barra de Tareas", "Desktop & Taskbar")}</span>
           </h1>
           <p className="text-sm opacity-70">
-            Personalización nativa vía Registro/Win32 con respaldo automático en{" "}
+            {tr(
+              "Personalización nativa vía Registro/Win32 con respaldo automático en",
+              "Native customization via Registry/Win32 with automatic backup in",
+            )}{" "}
             <code className="text-xs">%APPDATA%\Pulcro\desktop_backup.json</code>.
           </p>
         </div>
@@ -123,10 +146,13 @@ export default function Desktop() {
             onClick={restartExplorer}
             disabled={busy}
             className="btn btn-secondary text-xs"
-            title="Útil si alguna compilación de Windows 11 tarda en refrescar la barra"
+            title={tr(
+              "Útil si alguna compilación de Windows 11 tarda en refrescar la barra",
+              "Useful if a Windows 11 build takes time to refresh the taskbar",
+            )}
           >
             <RefreshCw size={14} />
-            <span>Reiniciar Explorador</span>
+            <span>{tr("Reiniciar Explorador", "Restart Explorer")}</span>
           </button>
           <button
             type="button"
@@ -135,7 +161,7 @@ export default function Desktop() {
             className="btn btn-secondary text-xs"
           >
             <RotateCcw size={14} />
-            <span>Restaurar valores de Windows</span>
+            <span>{tr("Restaurar valores de Windows", "Restore Windows defaults")}</span>
           </button>
         </div>
       </div>
@@ -170,10 +196,13 @@ export default function Desktop() {
         >
           <div className="font-semibold text-sm flex items-center gap-2">
             <Sparkles size={15} style={{ color: "var(--accent)" }} />
-            <span>Estilo Minimalista (Launchpad)</span>
+            <span>{tr("Estilo Minimalista (Launchpad)", "Minimalist Style (Launchpad)")}</span>
           </div>
           <p className="text-xs opacity-70">
-            Oculta iconos del escritorio, barra centrada, búsqueda en icono, sin widgets y modo oscuro transparente.
+            {tr(
+              "Oculta iconos del escritorio, barra centrada, búsqueda en icono, sin widgets y modo oscuro transparente.",
+              "Hides desktop icons, centers taskbar, sets search to icon, disables widgets and enables transparent dark mode.",
+            )}
           </p>
         </button>
 
@@ -185,10 +214,13 @@ export default function Desktop() {
         >
           <div className="font-semibold text-sm flex items-center gap-2">
             <Zap size={15} style={{ color: "var(--success)" }} />
-            <span>Modo Ultraligero (Ahorro RAM/GPU)</span>
+            <span>{tr("Modo Ultraligero (Ahorro RAM/GPU)", "Ultralight Mode (RAM/GPU Saver)")}</span>
           </div>
           <p className="text-xs opacity-70">
-            Desactiva transparencia, búsqueda/widgets y efectos visuales innecesarios.
+            {tr(
+              "Desactiva transparencia, búsqueda/widgets y efectos visuales innecesarios.",
+              "Disables transparency, search/widgets and unnecessary visual effects.",
+            )}
           </p>
         </button>
 
@@ -200,12 +232,18 @@ export default function Desktop() {
         >
           <div className="font-semibold text-sm flex items-center gap-2">
             <RotateCcw size={15} style={{ color: "var(--warning)" }} />
-            <span>Restaurar valores originales</span>
+            <span>{tr("Restaurar valores originales", "Restore original values")}</span>
           </div>
           <p className="text-xs opacity-70">
             {state?.has_backup
-              ? "Aplica exactamente el respaldo guardado antes del primer cambio."
-              : "El respaldo se creará automáticamente al aplicar tu primer cambio."}
+              ? tr(
+                  "Aplica exactamente el respaldo guardado antes del primer cambio.",
+                  "Applies the exact backup saved before your first change.",
+                )
+              : tr(
+                  "El respaldo se creará automáticamente al aplicar tu primer cambio.",
+                  "A backup will be created automatically when you apply your first change.",
+                )}
           </p>
         </button>
       </div>
@@ -216,11 +254,11 @@ export default function Desktop() {
           <div className="card space-y-4">
             <h2 className="text-sm font-semibold flex items-center gap-2">
               <Moon size={16} />
-              <span>Escritorio y Apariencia</span>
+              <span>{tr("Escritorio y Apariencia", "Desktop & Appearance")}</span>
             </h2>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Ocultar iconos del escritorio</span>
+              <span>{tr("Ocultar iconos del escritorio", "Hide desktop icons")}</span>
               <input
                 type="checkbox"
                 checked={state.hide_desktop_icons}
@@ -232,7 +270,7 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Ocultar Papelera de reciclaje</span>
+              <span>{tr("Ocultar Papelera de reciclaje", "Hide Recycle Bin")}</span>
               <input
                 type="checkbox"
                 checked={state.hide_recycle_bin}
@@ -244,7 +282,7 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Ocultar carpeta de usuario en escritorio</span>
+              <span>{tr("Ocultar carpeta de usuario en escritorio", "Hide user folder on desktop")}</span>
               <input
                 type="checkbox"
                 checked={state.hide_user_files}
@@ -256,7 +294,7 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Modo oscuro en aplicaciones de Windows</span>
+              <span>{tr("Modo oscuro en aplicaciones de Windows", "Dark mode for Windows apps")}</span>
               <input
                 type="checkbox"
                 checked={state.apps_dark_mode}
@@ -268,7 +306,7 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Modo oscuro en barra y sistema</span>
+              <span>{tr("Modo oscuro en barra y sistema", "Dark mode for taskbar & system")}</span>
               <input
                 type="checkbox"
                 checked={state.system_dark_mode}
@@ -282,7 +320,7 @@ export default function Desktop() {
             <div className="pt-2 border-t space-y-2" style={{ borderColor: "var(--border)" }}>
               <label className="text-xs font-medium opacity-80 flex items-center gap-1.5">
                 <ImageIcon size={14} />
-                <span>Fondo de pantalla (ruta de imagen)</span>
+                <span>{tr("Fondo de pantalla (ruta de imagen)", "Wallpaper (image path)")}</span>
               </label>
               <div className="flex gap-2">
                 <input
@@ -298,7 +336,7 @@ export default function Desktop() {
                   disabled={busy}
                   className="btn btn-secondary text-xs"
                 >
-                  Aplicar
+                  {tr("Aplicar", "Apply")}
                 </button>
               </div>
             </div>
@@ -308,11 +346,11 @@ export default function Desktop() {
           <div className="card space-y-4">
             <h2 className="text-sm font-semibold flex items-center gap-2">
               <Layers size={16} />
-              <span>Barra de Tareas</span>
+              <span>{tr("Barra de Tareas", "Taskbar")}</span>
             </h2>
 
             <div className="flex items-center justify-between text-sm">
-              <span>Alineación de iconos</span>
+              <span>{tr("Alineación de iconos", "Icon alignment")}</span>
               <select
                 value={state.taskbar_centered ? "center" : "left"}
                 disabled={busy}
@@ -321,13 +359,13 @@ export default function Desktop() {
                 }
                 className="select text-xs"
               >
-                <option value="center">Centrada</option>
-                <option value="left">Izquierda</option>
+                <option value="center">{tr("Centrada", "Centered")}</option>
+                <option value="left">{tr("Izquierda", "Left")}</option>
               </select>
             </div>
 
             <div className="flex items-center justify-between text-sm">
-              <span>Caja de búsqueda</span>
+              <span>{tr("Caja de búsqueda", "Search box")}</span>
               <select
                 value={state.searchbox_mode}
                 disabled={busy}
@@ -336,15 +374,15 @@ export default function Desktop() {
                 }
                 className="select text-xs"
               >
-                <option value={0}>Oculta</option>
-                <option value={1}>Solo icono</option>
-                <option value={2}>Icono y etiqueta</option>
-                <option value={3}>Caja completa</option>
+                <option value={0}>{tr("Oculta", "Hidden")}</option>
+                <option value={1}>{tr("Solo icono", "Icon only")}</option>
+                <option value={2}>{tr("Icono y etiqueta", "Icon and label")}</option>
+                <option value={3}>{tr("Caja completa", "Full box")}</option>
               </select>
             </div>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Mostrar botón Vista de tareas</span>
+              <span>{tr("Mostrar botón Vista de tareas", "Show Task View button")}</span>
               <input
                 type="checkbox"
                 checked={state.show_task_view}
@@ -356,7 +394,7 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Mostrar Widgets</span>
+              <span>{tr("Mostrar Widgets", "Show Widgets")}</span>
               <input
                 type="checkbox"
                 checked={state.show_widgets}
@@ -368,7 +406,7 @@ export default function Desktop() {
             </label>
 
             <label className="flex items-center justify-between text-sm cursor-pointer">
-              <span>Transparencia de Windows (Acrílico)</span>
+              <span>{tr("Transparencia de Windows (Acrílico)", "Windows transparency (Acrylic)")}</span>
               <input
                 type="checkbox"
                 checked={state.transparency_enabled}
@@ -384,7 +422,7 @@ export default function Desktop() {
               style={{ borderColor: "var(--border)" }}
             >
               <label className="flex items-center justify-between text-sm cursor-pointer">
-                <span>Ocultar barra automáticamente</span>
+                <span>{tr("Ocultar barra automáticamente", "Auto-hide taskbar")}</span>
                 <input
                   type="checkbox"
                   checked={state.taskbar_autohide ?? false}
@@ -396,7 +434,7 @@ export default function Desktop() {
               </label>
 
               <div className="flex items-center justify-between text-sm gap-2">
-                <span>Combinar botones</span>
+                <span>{tr("Combinar botones", "Combine buttons")}</span>
                 <select
                   value={state.taskbar_glom_level ?? 0}
                   disabled={busy}
@@ -405,14 +443,14 @@ export default function Desktop() {
                   }
                   className="select text-xs max-w-[200px]"
                 >
-                  <option value={0}>Siempre</option>
-                  <option value={1}>Solo si está llena</option>
-                  <option value={2}>Nunca</option>
+                  <option value={0}>{tr("Siempre", "Always")}</option>
+                  <option value={1}>{tr("Solo si está llena", "When full")}</option>
+                  <option value={2}>{tr("Nunca", "Never")}</option>
                 </select>
               </div>
 
               <label className="flex items-center justify-between text-sm cursor-pointer">
-                <span>Mostrar segundos en el reloj</span>
+                <span>{tr("Mostrar segundos en el reloj", "Show seconds in clock")}</span>
                 <input
                   type="checkbox"
                   checked={state.show_seconds_clock ?? false}
@@ -424,7 +462,7 @@ export default function Desktop() {
               </label>
 
               <label className="flex items-center justify-between text-sm cursor-pointer">
-                <span>“Finalizar tarea” en menú contextual</span>
+                <span>{tr("“Finalizar tarea” en menú contextual", "“End task” in context menu")}</span>
                 <input
                   type="checkbox"
                   checked={state.taskbar_end_task ?? false}
@@ -436,7 +474,7 @@ export default function Desktop() {
               </label>
 
               <label className="flex items-center justify-between text-sm cursor-pointer">
-                <span>Mostrar barra en todos los monitores</span>
+                <span>{tr("Mostrar barra en todos los monitores", "Show taskbar on all monitors")}</span>
                 <input
                   type="checkbox"
                   checked={state.mm_taskbar_enabled ?? true}
@@ -448,7 +486,7 @@ export default function Desktop() {
               </label>
 
               <label className="flex items-center justify-between text-sm cursor-pointer">
-                <span>Mostrar insignias en aplicaciones</span>
+                <span>{tr("Mostrar insignias en aplicaciones", "Show badges on apps")}</span>
                 <input
                   type="checkbox"
                   checked={state.taskbar_badges ?? true}
@@ -460,7 +498,7 @@ export default function Desktop() {
               </label>
 
               <label className="flex items-center justify-between text-sm cursor-pointer">
-                <span>Parpadear iconos con notificaciones</span>
+                <span>{tr("Parpadear iconos con notificaciones", "Flash icons on notifications")}</span>
                 <input
                   type="checkbox"
                   checked={state.taskbar_flashing ?? true}
@@ -473,7 +511,7 @@ export default function Desktop() {
 
               <div className="space-y-1">
                 <label className="flex items-center justify-between text-sm cursor-pointer">
-                  <span>Color de acento de Windows en la barra</span>
+                  <span>{tr("Color de acento de Windows en la barra", "Windows accent color on taskbar")}</span>
                   <input
                     type="checkbox"
                     checked={state.taskbar_color_prevalence ?? false}
@@ -485,7 +523,10 @@ export default function Desktop() {
                 </label>
                 {!state.system_dark_mode && (
                   <p className="text-xs opacity-65">
-                    Requiere activar “Modo oscuro en barra y sistema” para que Windows muestre el color de acento.
+                    {tr(
+                      "Requiere activar “Modo oscuro en barra y sistema” para que Windows muestre el color de acento.",
+                      "Requires enabling “Dark mode for taskbar & system” for Windows to show the accent color.",
+                    )}
                   </p>
                 )}
               </div>

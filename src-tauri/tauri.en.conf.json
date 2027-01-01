@@ -1,0 +1,43 @@
+{
+  "productName": "Pulcro Suite EN",
+  "version": "1.1.0",
+  "identifier": "com.pulcro.suite.en",
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Pulcro Suite",
+        "width": 1140,
+        "height": 740,
+        "minWidth": 920,
+        "minHeight": 620,
+        "center": true,
+        "resizable": true
+      },
+      {
+        "label": "launchpad",
+        "title": "Pulcro Launchpad",
+        "width": 740,
+        "height": 630,
+        "center": true,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "visible": false
+      }
+    ]
+  },
+  "bundle": {
+    "windows": {
+      "wix": {
+        "language": "en-US"
+      },
+      "nsis": {
+        "languages": ["English"]
+      }
+    }
+  }
+}

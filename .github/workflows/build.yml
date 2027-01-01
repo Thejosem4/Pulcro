@@ -34,13 +34,32 @@ jobs:
       - name: Verificación rápida Rust (cargo check)
         run: cargo check --manifest-path src-tauri/Cargo.toml
 
-      - name: Compilar Tauri (.exe e instalador)
+      - name: Compilar Tauri ES (.exe e instalador en español)
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_APP_LOCALE: es
+          PULCRO_DEFAULT_LANG: es
         with:
-          tagName: v0.1.0
-          releaseName: "Pulcro Suite v0.1.0"
-          releaseBody: "Compilación automática en Windows."
+          tagName: v1.1.0
+          releaseName: "Pulcro Suite v1.1.0"
+          releaseBody: |
+            Pulcro Suite v1.1.0 — Compilación automática en Windows (Español e Inglés / Spanish & English).
+            - Instaladores en español (`Pulcro Suite`) e inglés (`Pulcro Suite EN`).
+            - Catálogo de privacidad JSON (46 ajustes), reversión real, detector de drift e informe antes/después.
+            - Logos y nombres amigables en Arranque, cálculo de tamaño para apps Win32/UWP y optimizaciones de fluidez en WebView2.
+          releaseDraft: true
+          prerelease: false
+
+      - name: Compilar Tauri EN (.exe and installer in English)
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VITE_APP_LOCALE: en
+          PULCRO_DEFAULT_LANG: en
+        with:
+          args: --config src-tauri/tauri.en.conf.json
+          tagName: v1.1.0
+          releaseName: "Pulcro Suite v1.1.0"
           releaseDraft: true
           prerelease: false
