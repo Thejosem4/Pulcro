@@ -680,9 +680,11 @@ pub async fn apply_desktop_setting(
             }
             "show_widgets" => {
                 let v = if value.as_bool().unwrap_or(true) { 1 } else { 0 };
-                // En algunas compilaciones de Win11 TaskbarDa puede estar bloqueado por políticas; manejar con gracia
+                // Windows 11 (23H2/24H2/26H2) bloquea TaskbarDa mediante UCPD incluso como Administrador.
                 if let Err(e) = write_hkcu_u32(ADV_PATH, "TaskbarDa", v) {
-                    return Err(format!("Windows 11 restringió el cambio de Widgets ({e})"));
+                    return Err(format!(
+                        "Windows 11 protege el valor TaskbarDa (UCPD) incluso como Administrador. Cámbialo manualmente en Configuración → Personalización → Barra de tareas → Widgets ({e})"
+                    ));
                 }
             }
             "transparency_enabled" => {

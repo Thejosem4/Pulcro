@@ -739,15 +739,17 @@ export default function Desktop() {
               )}
             </div>
 
-            <div className="flex items-center justify-between text-sm">
-              <span>{tr("Tipo de ajuste", "Fit style")}</span>
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span className="whitespace-nowrap shrink-0">
+                {tr("Tipo de ajuste", "Fit style")}
+              </span>
               <select
                 value={state.wallpaper_style ?? "fill"}
                 disabled={busy}
                 onChange={(e) =>
                   updateSetting("wallpaper_style", e.target.value)
                 }
-                className="select text-xs"
+                className="select text-xs w-44 shrink-0"
               >
                 <option value="fill">{tr("Rellenar", "Fill")}</option>
                 <option value="fit">{tr("Ajustar", "Fit")}</option>
@@ -858,8 +860,10 @@ export default function Desktop() {
             </label>
 
             <div className="pt-2 border-t space-y-3" style={{ borderColor: "var(--border)" }}>
-              <div className="flex items-center justify-between text-sm">
-                <span>{tr("Tamaño de iconos", "Icon size")}</span>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="whitespace-nowrap shrink-0">
+                  {tr("Tamaño de iconos", "Icon size")}
+                </span>
                 <select
                   value={
                     (state.desktop_icon_size ?? 48) <= 32
@@ -872,7 +876,7 @@ export default function Desktop() {
                   onChange={(e) =>
                     updateSetting("desktop_icon_size", Number(e.target.value))
                   }
-                  className="select text-xs"
+                  className="select text-xs w-44 shrink-0"
                 >
                   <option value={32}>{tr("Pequeño", "Small")}</option>
                   <option value={48}>{tr("Mediano", "Medium")}</option>
@@ -949,30 +953,34 @@ export default function Desktop() {
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-4">
-              <div className="flex items-center justify-between text-sm">
-                <span>{tr("Alineación de iconos", "Icon alignment")}</span>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="whitespace-nowrap shrink-0">
+                  {tr("Alineación de iconos", "Icon alignment")}
+                </span>
                 <select
                   value={state.taskbar_centered ? "center" : "left"}
                   disabled={busy}
                   onChange={(e) =>
                     updateSetting("taskbar_centered", e.target.value === "center")
                   }
-                  className="select text-xs"
+                  className="select text-xs w-44 shrink-0"
                 >
                   <option value="center">{tr("Centrada", "Centered")}</option>
                   <option value="left">{tr("Izquierda", "Left")}</option>
                 </select>
               </div>
 
-              <div className="flex items-center justify-between text-sm">
-                <span>{tr("Caja de búsqueda", "Search box")}</span>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="whitespace-nowrap shrink-0">
+                  {tr("Caja de búsqueda", "Search box")}
+                </span>
                 <select
                   value={state.searchbox_mode}
                   disabled={busy}
                   onChange={(e) =>
                     updateSetting("searchbox_mode", Number(e.target.value))
                   }
-                  className="select text-xs"
+                  className="select text-xs w-44 shrink-0"
                 >
                   <option value={0}>{tr("Oculta", "Hidden")}</option>
                   <option value={1}>{tr("Solo icono", "Icon only")}</option>
@@ -1017,15 +1025,17 @@ export default function Desktop() {
                 />
               </label>
 
-              <div className="flex items-center justify-between text-sm gap-2">
-                <span>{tr("Combinar botones", "Combine buttons")}</span>
+              <div className="flex items-center justify-between gap-3 text-sm">
+                <span className="whitespace-nowrap shrink-0">
+                  {tr("Combinar botones", "Combine buttons")}
+                </span>
                 <select
                   value={state.taskbar_glom_level ?? 0}
                   disabled={busy}
                   onChange={(e) =>
                     updateSetting("taskbar_glom_level", Number(e.target.value))
                   }
-                  className="select text-xs max-w-[200px]"
+                  className="select text-xs w-44 shrink-0"
                 >
                   <option value={0}>{tr("Siempre", "Always")}</option>
                   <option value={1}>{tr("Solo si está llena", "When full")}</option>
